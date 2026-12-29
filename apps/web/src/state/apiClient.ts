@@ -1,0 +1,151 @@
+import type {
+  CreateTaskPayload,
+  CrossReviewPayload,
+  DeskId,
+  DeskLiveState,
+  DirectoryBrowseResult,
+  EngineId,
+  NativeCodexSessionItem,
+  PublishContextPayload,
+  RuntimeHealthReport,
+  SharedContextSnapshot,
+  SteerTaskPayload,
+  StudioSnapshot,
+  TaskEventRecord,
+  TaskRecord,
+  UpdateDeskModelPayload,
+  WorkspaceRecord,
+} from '@agent-studio/shared';
+
+async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const hasBody = init?.body !== undefined;
+  const response = await fetch(url, {
+    ...init,
+    headers: {
+      ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
+      ...init?.headers,
+    },
+  });
+  const data = (await response.json().catch(() => ({}))) as T & { error?: string };
+  if (!response.ok) {
+    throw new Error(data.error ?? `Yêu cầu thất bại (HTTP ${response.status})`);
+  }
+  return data;
+}
+
+export const studioApi = {
+  fetchSnapshot: () => requestJson<StudioSnapshot>('/api/snapshot'),
+
+  browseDirectories: (targetPath?: string) => {
+    const query = targetPath ? `?path=${encodeURIComponent(targetPath)}` : '';
+    return requestJson<DirectoryBrowseResult>(`/api/fs/browse${query}`);
+  },
+
+  pickNativeFolder: () =>
+    requestJson<{ cancelled: boolean; workspace: WorkspaceRecord | null }>(
+      '/api/fs/pick-native-folder',
+      { method: 'POST' },
+    ),
+
+  openExternal: (target: 'explorer' | 'vscode', folderPath?: string) =>
+    requestJson<{ ok: boolean; path: string }>('/api/workspaces/open-external', {
+      method: 'POST',
+      body: JSON.stringify({ target, ...(folderPath ? { path: folderPath } : {}) }),
+    }),
+
+  triggerFileAction: (filePath: string, action: 'open' | 'reveal' | 'vscode') =>
+    requestJson<{ ok: boolean; path: string }>('/api/fs/file-action', {
+      method: 'POST',
+      body: JSON.stringify({ path: filePath, action }),
+    }),
+
+  buildMediaPreviewUrl: (filePath: string) =>
+    `/api/fs/media?path=${encodeURIComponent(filePath)}`,
+
+  refreshHealth: () =>
+    requestJson<{ runtimeHealth: RuntimeHealthReport }>('/api/health/refresh', {
+      method: 'POST',
+    }),
+
+  registerWorkspace: (folderPath: string) =>
+    requestJson<{ workspace: WorkspaceRecord }>('/api/workspaces', {
+      method: 'POST',
+      body: JSON.stringify({ path: folderPath }),
+    }),
+
+  selectWorkspace: (workspaceId: string) =>
+    requestJson<{ workspace: WorkspaceRecord }>(`/api/workspaces/${workspaceId}/select`, {
+      method: 'POST',
+    }),
+
+  updateDeskModel: (deskId: DeskId, payload: UpdateDeskModelPayload) =>
+    requestJson<{ desk: DeskLiveState }>(`/api/desks/${deskId}/model`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  resetDesk: (deskId: DeskId) =>
+    requestJson<{ desk: DeskLiveState }>(`/api/desks/${deskId}/reset`, {
+      method: 'POST',
+    }),
+
+  publishContext: (payload: PublishContextPayload & { fromDeskId?: DeskId }) =>
+    requestJson<{ sharedContext: SharedContextSnapshot }>('/api/context/publish', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  unlockDeskZone: (deskId: DeskId) =>
+    requestJson<{ sharedContext: SharedContextSnapshot }>('/api/context/unlock', {
+      method: 'POST',
+      body: JSON.stringify({ deskId }),
+    }),
+
+  fetchNativeCodexSessions: () =>
+    requestJson<{ sessions: NativeCodexSessionItem[] }>('/api/codex/sessions'),
+
+  fetchNativeSessionEvents: (engine: EngineId, threadId: string) =>
+    requestJson<{ threadId: string; linkedTaskId: string | null; events: TaskEventRecord[] }>(
+      `/api/${engine === 'antigravity' ? 'antigravity' : 'codex'}/sessions/${encodeURIComponent(threadId)}/events`,
+    ),
+
+  createTask: (payload: CreateTaskPayload) =>
+    requestJson<{ task: TaskRecord }>('/api/tasks', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  fetchTaskEvents: (taskId: string) =>
+    requestJson<{ events: TaskEventRecord[] }>(`/api/tasks/${taskId}/events`),
+
+  fetchTaskDiff: (taskId: string) =>
+    requestJson<{ task: TaskRecord; diff: string }>(`/api/tasks/${taskId}/diff`),
+
+  interruptTask: (taskId: string, force = false) =>
+    requestJson<{ task: TaskRecord }>(`/api/tasks/${taskId}/interrupt`, {
+      method: 'POST',
+      body: JSON.stringify({ force }),
+    }),
+
+  steerTask: (taskId: string, payload: SteerTaskPayload) =>
+    requestJson<{ task: TaskRecord }>(`/api/tasks/${taskId}/steer`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  crossReviewTask: (taskId: string, payload: CrossReviewPayload = {}) =>
+    requestJson<{ task: TaskRecord }>(`/api/tasks/${taskId}/cross-review`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  discardWorktree: (taskId: string) =>
+    requestJson<{ task: TaskRecord }>(`/api/tasks/${taskId}/discard`, {
+      method: 'POST',
+    }),
+
+  mergeWorktree: (taskId: string) =>
+    requestJson<{ task: TaskRecord; mergeNote: string }>(`/api/tasks/${taskId}/merge`, {
+      method: 'POST',
+    }),
+};

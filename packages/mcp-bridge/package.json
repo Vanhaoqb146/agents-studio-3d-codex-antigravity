@@ -1,0 +1,9 @@
+{
+  "name": "@agent-studio/mcp-bridge",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/tools.mjs"
+  }
+}

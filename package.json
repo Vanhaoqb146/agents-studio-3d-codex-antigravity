@@ -1,0 +1,28 @@
+{
+  "name": "agent-studio-3d",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n SERVER,WEB -c cyan,magenta \"npm.cmd --workspace @agent-studio/server run dev\" \"npm.cmd --workspace @agent-studio/web run dev\"",
+    "dev:server": "npm.cmd --workspace @agent-studio/server run dev",
+    "dev:web": "npm.cmd --workspace @agent-studio/web run dev",
+    "start": "node scripts/launch-production.mjs",
+    "start:server": "npm.cmd --workspace @agent-studio/server run start",
+    "setup:mcp": "node scripts/setup-mcp.mjs",
+    "setup:mcp:codex": "node scripts/setup-mcp.mjs --with-codex",
+    "shortcut:desktop": "node scripts/create-desktop-shortcut.mjs",
+    "build": "npm.cmd --workspace @agent-studio/server run typecheck && npm.cmd --workspace @agent-studio/web run build",
+    "typecheck": "npm.cmd --workspace @agent-studio/shared run typecheck && npm.cmd --workspace @agent-studio/server run typecheck && npm.cmd --workspace @agent-studio/web run typecheck",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.8.2",
+    "vitest": "^3.0.9"
+  }
+}
