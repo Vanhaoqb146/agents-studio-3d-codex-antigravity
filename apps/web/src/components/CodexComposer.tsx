@@ -36,6 +36,7 @@ export function CodexComposer({
   const activeWorkspace = useStudioStore((s) => s.activeWorkspace);
   const desks = useStudioStore((s) => s.desks);
   const modelCatalog = useStudioStore((s) => s.modelCatalog);
+  const quotaUsage = useStudioStore((s) => s.quotaUsage);
   const runtimeHealth = useStudioStore((s) => s.runtimeHealth);
   const updateDeskModel = useStudioStore((s) => s.updateDeskModel);
   const dispatchTask = useStudioStore((s) => s.dispatchTask);
@@ -201,6 +202,18 @@ export function CodexComposer({
   const showEffortSelector =
     !isAntigravity || !/-(low|medium|high|xhigh|max)$/i.test(model);
 
+  const agyDefaultModels = availableModels.filter((m) => !m.slug);
+  const agyGeminiModels = availableModels.filter((m) => m.slug.startsWith('gemini'));
+  const agyPartnerModels = availableModels.filter(
+    (m) => m.slug && !m.slug.startsWith('gemini'),
+  );
+  const gemini5h = quotaUsage?.antigravity.groups
+    .find((g) => g.name.toLowerCase().includes('gemini'))
+    ?.buckets.find((b) => b.window === '5h')?.remainingPercent;
+  const partner5h = quotaUsage?.antigravity.groups
+    .find((g) => !g.name.toLowerCase().includes('gemini'))
+    ?.buckets.find((b) => b.window === '5h')?.remainingPercent;
+
   return (
     <form
       onSubmit={(e) => {
@@ -215,13 +228,61 @@ export function CodexComposer({
           value={model}
           onChange={(e) => handleModelChange(e.target.value, effort)}
           className={selectClass}
+          title={
+            isAntigravity
+              ? 'Chọn trực tiếp Gemini (Neon/Carbon/Helium/Hydrogen/Orchestrator) hoặc Claude (Opus/Sonnet 5.5), hoặc dùng mặc định theo App'
+              : 'Chọn model Codex'
+          }
         >
-          {availableModels.map((m) => (
-            <option key={m.slug || 'default'} value={m.slug}>
-              {m.displayName}
-            </option>
-          ))}
+          {isAntigravity ? (
+            <>
+              {agyDefaultModels.map((m) => (
+                <option key={m.slug || 'default'} value={m.slug}>
+                  {m.displayName}
+                </option>
+              ))}
+              {agyGeminiModels.length > 0 && (
+                <optgroup label="Gemini Models (Neon · Carbon · Helium · Hydrogen)">
+                  {agyGeminiModels.map((m) => (
+                    <option key={m.slug} value={m.slug}>
+                      {m.displayName}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {agyPartnerModels.length > 0 && (
+                <optgroup label="Claude & Đối tác (Opus / Sonnet)">
+                  {agyPartnerModels.map((m) => (
+                    <option key={m.slug} value={m.slug}>
+                      {m.displayName}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </>
+          ) : (
+            availableModels.map((m) => (
+              <option key={m.slug || 'default'} value={m.slug}>
+                {m.displayName}
+              </option>
+            ))
+          )}
         </select>
+
+        {isAntigravity && (gemini5h !== undefined || partner5h !== undefined) && (
+          <span
+            className={`rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${
+              isLight
+                ? 'border-slate-200 bg-slate-50 text-slate-600'
+                : 'border-slate-700 bg-slate-900 text-slate-300'
+            }`}
+            title="Hạn mức 5h còn lại theo từng nhóm model Antigravity"
+          >
+            {gemini5h !== undefined ? `G: ${gemini5h}%` : ''}
+            {gemini5h !== undefined && partner5h !== undefined ? ' · ' : ''}
+            {partner5h !== undefined ? `C: ${partner5h}%` : ''}
+          </span>
+        )}
 
         {showEffortSelector && (
           <select

@@ -7,6 +7,7 @@ import type {
   EngineId,
   NativeCodexSessionItem,
   PublishContextPayload,
+  QuotaUsageSnapshot,
   RuntimeHealthReport,
   SharedContextSnapshot,
   SteerTaskPayload,
@@ -34,7 +35,17 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const studioApi = {
-  fetchSnapshot: () => requestJson<StudioSnapshot>('/api/snapshot'),
+  fetchSnapshot: (workspaceId?: string) => {
+    const query = workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : '';
+    return requestJson<StudioSnapshot>(`/api/snapshot${query}`);
+  },
+
+  fetchQuotaUsage: () => requestJson<{ quotaUsage: QuotaUsageSnapshot }>('/api/usage'),
+
+  refreshQuotaUsage: () =>
+    requestJson<{ quotaUsage: QuotaUsageSnapshot }>('/api/usage/refresh', {
+      method: 'POST',
+    }),
 
   browseDirectories: (targetPath?: string) => {
     const query = targetPath ? `?path=${encodeURIComponent(targetPath)}` : '';
@@ -78,16 +89,20 @@ export const studioApi = {
       method: 'POST',
     }),
 
-  updateDeskModel: (deskId: DeskId, payload: UpdateDeskModelPayload) =>
-    requestJson<{ desk: DeskLiveState }>(`/api/desks/${deskId}/model`, {
+  updateDeskModel: (deskId: DeskId, payload: UpdateDeskModelPayload, workspaceId?: string) => {
+    const query = workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : '';
+    return requestJson<{ desk: DeskLiveState }>(`/api/desks/${deskId}/model${query}`, {
       method: 'POST',
       body: JSON.stringify(payload),
-    }),
+    });
+  },
 
-  resetDesk: (deskId: DeskId) =>
-    requestJson<{ desk: DeskLiveState }>(`/api/desks/${deskId}/reset`, {
+  resetDesk: (deskId: DeskId, workspaceId?: string) => {
+    const query = workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : '';
+    return requestJson<{ desk: DeskLiveState }>(`/api/desks/${deskId}/reset${query}`, {
       method: 'POST',
-    }),
+    });
+  },
 
   publishContext: (payload: PublishContextPayload & { fromDeskId?: DeskId }) =>
     requestJson<{ sharedContext: SharedContextSnapshot }>('/api/context/publish', {
@@ -95,14 +110,16 @@ export const studioApi = {
       body: JSON.stringify(payload),
     }),
 
-  unlockDeskZone: (deskId: DeskId) =>
+  unlockDeskZone: (deskId: DeskId, workspaceId?: string) =>
     requestJson<{ sharedContext: SharedContextSnapshot }>('/api/context/unlock', {
       method: 'POST',
-      body: JSON.stringify({ deskId }),
+      body: JSON.stringify({ deskId, ...(workspaceId ? { workspaceId } : {}) }),
     }),
 
-  fetchNativeCodexSessions: () =>
-    requestJson<{ sessions: NativeCodexSessionItem[] }>('/api/codex/sessions'),
+  fetchNativeCodexSessions: (workspaceId?: string) => {
+    const query = workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : '';
+    return requestJson<{ sessions: NativeCodexSessionItem[] }>(`/api/codex/sessions${query}`);
+  },
 
   fetchNativeSessionEvents: (engine: EngineId, threadId: string) =>
     requestJson<{ threadId: string; linkedTaskId: string | null; events: TaskEventRecord[] }>(

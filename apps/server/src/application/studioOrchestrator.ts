@@ -9,6 +9,7 @@ import type {
   ModelCatalogInfo,
   NativeCodexSessionItem,
   PublishContextPayload,
+  QuotaUsageSnapshot,
   RuntimeHealthReport,
   ServerWsMessage,
   SharedContextSnapshot,
@@ -21,17 +22,20 @@ import type {
 } from '@agent-studio/shared';
 import { AntigravityRuntimeAdapter } from '../adapters/antigravityAdapter.ts';
 import { readRecentAntigravityAppPulses } from '../adapters/antigravityAppBridge.ts';
-import { listNativeAntigravitySessions } from '../adapters/antigravityNativeHistory.ts';
-import { readNativeAntigravityEvents } from '../adapters/antigravityTranscriptReader.ts';
 import { CodexRuntimeAdapter } from '../adapters/codexAdapter.ts';
 import { inspectRuntimeHealth, type AgentRuntimeAdapter } from '../adapters/runtimeAdapter.ts';
 import { readLocalModelCatalog } from '../codex/modelCatalogService.ts';
-import { listNativeCodexSessions, readNativeCodexEvents } from '../codex/nativeHistoryService.ts';
 import { SharedContextService } from '../context/sharedContextService.ts';
 import { DeskRegistry } from '../domain/deskRegistry.ts';
 import { GitWorkspaceService } from '../git/gitWorkspaceService.ts';
 import type { StudioRepository } from '../persistence/studioRepository.ts';
+import {
+  createInitialQuotaUsageSnapshot,
+  readFullQuotaUsageSnapshot,
+} from '../usage/quotaUsageService.ts';
+import { AutoWakeCoordinator } from './autoWakeCoordinator.ts';
 import { TaskExecutionRunner } from './taskRunner.ts';
+import { WorkspaceSessionService } from './workspaceSessionService.ts';
 import { WorktreeReviewCoordinator } from './worktreeLifecycle.ts';
 
 function deriveTaskTitle(prompt: string, explicitTitle?: string): string {
@@ -49,12 +53,15 @@ export class StudioOrchestrator {
   private readonly desks: DeskRegistry;
   private readonly runner: TaskExecutionRunner;
   private readonly worktreeCoordinator: WorktreeReviewCoordinator;
+  private readonly workspaceSessions: WorkspaceSessionService;
+  private readonly autoWake = new AutoWakeCoordinator();
   private readonly listeners = new Set<(msg: ServerWsMessage) => void>();
 
-  private activeWorkspaceId: string | null = null;
   private runtimeHealth: RuntimeHealthReport;
   private modelCatalog: ModelCatalogInfo;
+  private quotaUsage: QuotaUsageSnapshot;
   private liveAppPulses: AntigravityLiveSessionPulse[] = [];
+  private disposed = false;
 
   constructor(params: {
     repo: StudioRepository;
@@ -62,11 +69,15 @@ export class StudioOrchestrator {
     sharedContext?: SharedContextService;
     adapters?: Partial<Record<EngineId, AgentRuntimeAdapter>>;
     defaultWorkspacePath?: string;
+    skipLiveQuotaProbe?: boolean;
   }) {
     this.repo = params.repo;
     this.gitService = params.gitService ?? new GitWorkspaceService();
     this.sharedContext = params.sharedContext ?? new SharedContextService();
-    this.modelCatalog = readLocalModelCatalog();
+    this.modelCatalog = readLocalModelCatalog(undefined, {
+      skipLiveAgyProbe: params.skipLiveQuotaProbe,
+    });
+    this.quotaUsage = createInitialQuotaUsageSnapshot();
     this.desks = new DeskRegistry(
       (desk) => this.emit({ type: 'desk.updated', payload: desk }),
       this.modelCatalog,
@@ -82,6 +93,16 @@ export class StudioOrchestrator {
         codex: params.adapters?.codex ?? new CodexRuntimeAdapter(),
       },
       emit: (msg) => this.emit(msg),
+      onTaskSettled: (settled) => {
+        this.autoWake.handleTaskSettled(settled, {
+          repo: this.repo,
+          runner: this.runner,
+          steerTask: (id, payload) => this.steerTask(id, payload),
+        });
+        if (!params.skipLiveQuotaProbe && !this.disposed) {
+          void this.refreshQuotaUsage();
+        }
+      },
     });
     this.worktreeCoordinator = new WorktreeReviewCoordinator({
       repo: this.repo,
@@ -90,21 +111,19 @@ export class StudioOrchestrator {
       runner: this.runner,
       emit: (msg) => this.emit(msg),
     });
+    this.workspaceSessions = new WorkspaceSessionService({
+      repo: this.repo,
+      gitService: this.gitService,
+      sharedContext: this.sharedContext,
+      desks: this.desks,
+      defaultWorkspacePath: params.defaultWorkspacePath,
+    });
 
     this.runtimeHealth = inspectRuntimeHealth();
     this.liveAppPulses = readRecentAntigravityAppPulses();
-
-    const existing = this.repo.listWorkspaces();
-    if (existing[0]) {
-      this.activeWorkspaceId = existing[0].id;
-    } else if (params.defaultWorkspacePath) {
-      try {
-        this.activeWorkspaceId = this.registerWorkspace(params.defaultWorkspacePath).id;
-      } catch {
-        // Optional seed directory unavailable
-      }
+    if (!params.skipLiveQuotaProbe) {
+      void this.refreshQuotaUsage();
     }
-    this.syncActiveWorkspaceContext();
   }
 
   subscribe(listener: (msg: ServerWsMessage) => void): () => void {
@@ -118,157 +137,145 @@ export class StudioOrchestrator {
     }
   }
 
-  private resolveActiveWorkspace(): WorkspaceRecord | null {
-    const workspaces = this.repo.listWorkspaces();
-    const active =
-      workspaces.find((w) => w.id === this.activeWorkspaceId) ?? workspaces[0] ?? null;
-    if (active && this.activeWorkspaceId !== active.id) {
-      this.activeWorkspaceId = active.id;
-    }
-    return active;
+  private resolveTargetWorkspace(workspaceId?: string): WorkspaceRecord | null {
+    return this.workspaceSessions.resolveTargetWorkspace(workspaceId);
   }
 
-  private syncActiveWorkspaceContext(): SharedContextSnapshot | null {
-    const active = this.resolveActiveWorkspace();
-    if (!active) {
-      return null;
-    }
-    try {
-      const ctx = this.sharedContext.readSnapshot(active.path);
-      this.desks.syncLockedZones(ctx.lockedZones);
-      return ctx;
-    } catch {
-      return null;
-    }
+  private resolveWorkspaceByPathOrId(opts: {
+    workspaceId?: string;
+    workspacePath?: string;
+    activate?: boolean;
+  }): WorkspaceRecord | null {
+    return this.workspaceSessions.resolveWorkspaceByPathOrId(opts);
+  }
+
+  private syncActiveWorkspaceContext(workspaceId?: string): SharedContextSnapshot | null {
+    return this.workspaceSessions.syncWorkspaceContext(this.resolveTargetWorkspace(workspaceId));
   }
 
   getAllowedWorkspaceRoots(): string[] {
-    return this.repo.listWorkspaces().map((w) => w.path);
+    return this.workspaceSessions.getAllowedWorkspaceRoots();
   }
 
   getReferencedTaskTexts(): string[] {
-    const tasks = this.repo.listTasks(undefined, 20);
-    const texts: string[] = [];
-    for (const t of tasks) {
-      texts.push(t.prompt, t.lastOutputSummary, ...t.attachedImages);
-      for (const ev of this.repo.listTaskEvents(t.id, 60)) {
-        texts.push(ev.summary);
-        if (ev.detail) {
-          texts.push(ev.detail);
-        }
-      }
-    }
-    return texts;
+    return this.workspaceSessions.getReferencedTaskTexts();
   }
 
-  getSnapshot(): StudioSnapshot {
+  getSnapshot(workspaceId?: string): StudioSnapshot {
     const workspaces = this.repo.listWorkspaces();
-    const activeWorkspace = this.resolveActiveWorkspace();
-    const sharedContext = this.syncActiveWorkspaceContext();
-    const nativeCodexSessions = listNativeCodexSessions(activeWorkspace?.path, 35);
-    const nativeAgySessions = listNativeAntigravitySessions(activeWorkspace?.path, 35);
+    const targetWorkspace = this.resolveTargetWorkspace(workspaceId);
+    const sharedContext = this.syncActiveWorkspaceContext(targetWorkspace?.id);
 
     return {
-      activeWorkspace,
+      activeWorkspace: targetWorkspace,
       workspaces,
-      desks: this.desks.listStates(),
-      tasks: this.repo.listTasks(activeWorkspace?.id, 35),
+      desks: this.desks.listStates(targetWorkspace?.id ?? ''),
+      runningDesksByWorkspace: this.runner.listRunningDesksByWorkspace(),
+      tasks: this.repo.listTasks(targetWorkspace?.id, 35),
       runtimeHealth: this.runtimeHealth,
       liveAppPulses: this.liveAppPulses,
       modelCatalog: this.modelCatalog,
+      quotaUsage: this.quotaUsage,
       sharedContext,
-      nativeCodexSessions,
-      nativeAgySessions,
+      nativeCodexSessions: this.workspaceSessions.getNativeCodexSessions(targetWorkspace?.path),
+      nativeAgySessions: this.workspaceSessions.getNativeAgySessions(targetWorkspace?.path),
     };
   }
 
-  getNativeCodexSessions(): NativeCodexSessionItem[] {
-    const active = this.resolveActiveWorkspace();
-    return listNativeCodexSessions(active?.path, 35);
+  getNativeCodexSessions(workspaceId?: string): NativeCodexSessionItem[] {
+    return this.workspaceSessions.getNativeCodexSessions(this.resolveTargetWorkspace(workspaceId)?.path);
   }
 
-  getNativeAgySessions(): NativeCodexSessionItem[] {
-    const active = this.resolveActiveWorkspace();
-    return listNativeAntigravitySessions(active?.path, 35);
+  getNativeAgySessions(workspaceId?: string): NativeCodexSessionItem[] {
+    return this.workspaceSessions.getNativeAgySessions(this.resolveTargetWorkspace(workspaceId)?.path);
   }
 
   getNativeSessionEvents(
     engine: EngineId,
     threadId: string,
   ): { threadId: string; linkedTaskId: string | null; events: TaskEventRecord[] } {
-    const matchedTask = this.repo
-      .listTasks(undefined, 100)
-      .find((t) => t.engine === engine && t.sessionThreadId === threadId);
-    if (matchedTask) {
-      return {
-        threadId,
-        linkedTaskId: matchedTask.id,
-        events: this.repo.listTaskEvents(matchedTask.id),
-      };
-    }
-
-    const events =
-      engine === 'antigravity'
-        ? readNativeAntigravityEvents(threadId)
-        : readNativeCodexEvents(threadId);
-    return {
-      threadId,
-      linkedTaskId: null,
-      events,
-    };
+    return this.workspaceSessions.getNativeSessionEvents(engine, threadId);
   }
 
-  getSharedContext(): SharedContextSnapshot | null {
-    return this.syncActiveWorkspaceContext();
+  getSharedContext(workspaceId?: string): SharedContextSnapshot | null {
+    return this.syncActiveWorkspaceContext(workspaceId);
   }
 
   publishContext(
     payload: PublishContextPayload,
     fromDeskId: DeskId = 'agy-lead',
   ): SharedContextSnapshot {
-    let targetWorkspace = this.resolveActiveWorkspace();
-    if (payload.workspacePath && payload.workspacePath.trim().length > 0) {
-      targetWorkspace = this.registerWorkspace(payload.workspacePath);
-    }
+    const targetWorkspace = this.resolveWorkspaceByPathOrId({
+      workspaceId: payload.workspaceId,
+      workspacePath: payload.workspacePath,
+      activate: false,
+    });
     if (!targetWorkspace) {
       throw new Error('Chưa có dự án nào đang mở để ghi Ngữ cảnh Chung.');
     }
 
     const updated = this.sharedContext.publishUpdate(targetWorkspace.path, fromDeskId, payload);
-    this.desks.syncLockedZones(updated.lockedZones);
+    this.desks.syncLockedZones(updated.lockedZones, targetWorkspace.id);
     this.emit({ type: 'context.updated', payload: updated });
 
     if (fromDeskId === 'agy-lead') {
-      this.desks.transition('agy-lead', {
-        visualState: payload.visualState ?? 'editing',
-        activeTaskId: null,
-        headline: payload.headline?.trim() || 'Đang đồng bộ từ Antigravity App',
-        detail: payload.summary.slice(0, 180),
-      });
+      this.desks.transition(
+        'agy-lead',
+        {
+          visualState: payload.visualState ?? 'editing',
+          activeTaskId: null,
+          headline: payload.headline?.trim() || 'Đang đồng bộ từ Antigravity App',
+          detail: payload.summary.slice(0, 180),
+        },
+        targetWorkspace.id,
+      );
     }
     return updated;
   }
 
-  unlockDeskZone(deskId: DeskId): SharedContextSnapshot {
-    const active = this.resolveActiveWorkspace();
-    if (!active) {
+  unlockDeskZone(deskId: DeskId, workspaceId?: string): SharedContextSnapshot {
+    const target = this.resolveTargetWorkspace(workspaceId);
+    if (!target) {
       throw new Error('Chưa có dự án đang mở.');
     }
-    const updated = this.sharedContext.unlockDeskZone(active.path, deskId);
-    this.desks.syncLockedZones(updated.lockedZones);
+    const updated = this.sharedContext.unlockDeskZone(target.path, deskId);
+    this.desks.syncLockedZones(updated.lockedZones, target.id);
     this.emit({ type: 'context.updated', payload: updated });
     return updated;
   }
 
-  updateDeskModel(deskId: DeskId, payload: UpdateDeskModelPayload): DeskLiveState {
+  updateDeskModel(
+    deskId: DeskId,
+    payload: UpdateDeskModelPayload,
+    workspaceId?: string,
+  ): DeskLiveState {
     this.repo.upsertDeskSetting(deskId, { model: payload.model, effort: payload.effort });
-    return this.desks.setModelConfig(deskId, { model: payload.model, effort: payload.effort });
+    const target = this.resolveTargetWorkspace(workspaceId);
+    return this.desks.setModelConfig(
+      deskId,
+      { model: payload.model, effort: payload.effort },
+      target?.id ?? '',
+    );
+  }
+
+  getQuotaUsage(): QuotaUsageSnapshot {
+    return this.quotaUsage;
+  }
+
+  async refreshQuotaUsage(): Promise<QuotaUsageSnapshot> {
+    const latest = await readFullQuotaUsageSnapshot();
+    if (!this.disposed) {
+      this.quotaUsage = latest;
+      this.emit({ type: 'usage.updated', payload: latest });
+    }
+    return latest;
   }
 
   refreshHealthAndPulses(): RuntimeHealthReport {
     this.runtimeHealth = inspectRuntimeHealth();
     this.modelCatalog = readLocalModelCatalog();
     this.liveAppPulses = readRecentAntigravityAppPulses();
+    void this.refreshQuotaUsage();
     this.emit({ type: 'snapshot', payload: this.getSnapshot() });
     return this.runtimeHealth;
   }
@@ -278,37 +285,20 @@ export class StudioOrchestrator {
     this.emit({ type: 'app.pulses', payload: this.liveAppPulses });
   }
 
-  registerWorkspace(folderPath: string): WorkspaceRecord {
-    const inspected = this.gitService.inspectDirectory(folderPath);
-    const saved = this.repo.upsertWorkspace({
-      id: crypto.randomUUID(),
-      name: inspected.name,
-      path: inspected.resolvedPath,
-      currentBranch: inspected.currentBranch,
-      isGitRepo: inspected.isGitRepo,
-      lastUsedAt: new Date().toISOString(),
-    });
-    this.activeWorkspaceId = saved.id;
-    this.syncActiveWorkspaceContext();
-    this.emit({ type: 'snapshot', payload: this.getSnapshot() });
-    return saved;
+  registerWorkspace(
+    folderPath: string,
+    options?: { activate?: boolean },
+  ): WorkspaceRecord {
+    const { workspace, activated } = this.workspaceSessions.registerWorkspace(folderPath, options);
+    if (activated) {
+      this.emit({ type: 'snapshot', payload: this.getSnapshot(workspace.id) });
+    }
+    return workspace;
   }
 
   selectWorkspace(workspaceId: string): WorkspaceRecord {
-    const ws = this.repo.getWorkspaceById(workspaceId);
-    if (!ws) {
-      throw new Error('Không tìm thấy dự án được chọn.');
-    }
-    const refreshed = this.gitService.inspectDirectory(ws.path);
-    const updated = this.repo.upsertWorkspace({
-      ...ws,
-      currentBranch: refreshed.currentBranch,
-      isGitRepo: refreshed.isGitRepo,
-      lastUsedAt: new Date().toISOString(),
-    });
-    this.activeWorkspaceId = updated.id;
-    this.syncActiveWorkspaceContext();
-    this.emit({ type: 'snapshot', payload: this.getSnapshot() });
+    const updated = this.workspaceSessions.selectWorkspace(workspaceId);
+    this.emit({ type: 'snapshot', payload: this.getSnapshot(updated.id) });
     return updated;
   }
 
@@ -316,25 +306,29 @@ export class StudioOrchestrator {
     return this.repo.listTaskEvents(taskId);
   }
 
-  resetDeskIfIdle(deskId: DeskId): DeskLiveState {
-    if (this.runner.isDeskBusy(deskId)) {
-      throw new Error('Bàn này đang chạy tác vụ, hãy bấm NGẮT trước khi làm mới bàn.');
+  resetDeskIfIdle(deskId: DeskId, workspaceId?: string): DeskLiveState {
+    const target = this.resolveTargetWorkspace(workspaceId);
+    const wsId = target?.id ?? '';
+    if (this.runner.isDeskBusy(deskId, wsId)) {
+      throw new Error('Bàn này đang chạy tác vụ ở dự án hiện tại, hãy bấm NGẮT trước khi làm mới bàn.');
     }
-    return this.desks.resetToIdle(deskId);
+    return this.desks.resetToIdle(deskId, wsId);
   }
 
   createAndStartTask(payload: CreateTaskPayload, sourceTaskId: string | null = null): TaskRecord {
-    const workspace =
-      (payload.workspaceId ? this.repo.getWorkspaceById(payload.workspaceId) : null) ??
-      this.resolveActiveWorkspace();
+    const workspace = this.resolveWorkspaceByPathOrId({
+      workspaceId: payload.workspaceId,
+      workspacePath: payload.workspacePath,
+      activate: false,
+    });
     if (!workspace) {
       throw new Error('Vui lòng chọn một thư mục Dự án hợp lệ trước khi giao việc.');
     }
-    const deskState = this.desks.getState(payload.deskId);
+    const deskState = this.desks.getState(payload.deskId, workspace.id);
     const deskDef = deskState.definition;
-    if (this.runner.isDeskBusy(deskDef.id)) {
+    if (this.runner.isDeskBusy(deskDef.id, workspace.id)) {
       throw new Error(
-        `Bàn "${deskDef.title}" đang thực thi một task khác. Anh hãy chờ xong hoặc bấm NGẮT NGAY để chuyển việc.`,
+        `Bàn "${deskDef.title}" tại dự án "${workspace.name}" đang thực thi một task khác. Anh hãy chờ xong hoặc bấm NGẮT NGAY để chuyển việc.`,
       );
     }
 
@@ -421,16 +415,25 @@ export class StudioOrchestrator {
       fullApproval: payload.fullApproval,
       autoOrchestrate: payload.autoOrchestrate,
     });
+    if (payload.notifyWhenDone && deskDef.engine === 'codex') {
+      this.autoWake.armForWorkspace(task.id, workspace.id, this.repo);
+    }
     return task;
   }
 
   waitForTaskSettled(
     taskId: string,
-    timeoutMs = 180_000,
+    timeoutMs = 150_000,
+    armAutoWakeOnTimeout = false,
   ): Promise<{ timedOut: boolean; task: TaskRecord }> {
-    return this.worktreeCoordinator.waitForTaskSettled(taskId, timeoutMs, (fn) =>
-      this.subscribe(fn),
-    );
+    return this.worktreeCoordinator
+      .waitForTaskSettled(taskId, timeoutMs, (fn) => this.subscribe(fn))
+      .then((res) => {
+        if (res.timedOut && armAutoWakeOnTimeout && res.task.engine === 'codex') {
+          this.autoWake.armForWorkspace(res.task.id, res.task.workspaceId, this.repo);
+        }
+        return res;
+      });
   }
 
   async interruptTask(taskId: string, forceImmediate = false): Promise<TaskRecord> {
@@ -442,8 +445,13 @@ export class StudioOrchestrator {
     return this.repo.getTaskById(taskId) ?? task;
   }
 
-  async interruptDesk(deskId: DeskId, forceImmediate = false): Promise<TaskRecord | null> {
-    const runningTaskId = this.runner.getRunningTaskIdForDesk(deskId);
+  async interruptDesk(
+    deskId: DeskId,
+    forceImmediate = false,
+    workspaceId?: string,
+  ): Promise<TaskRecord | null> {
+    const target = this.resolveTargetWorkspace(workspaceId);
+    const runningTaskId = this.runner.getRunningTaskIdForDesk(deskId, target?.id);
     if (!runningTaskId) {
       return null;
     }
@@ -458,10 +466,10 @@ export class StudioOrchestrator {
     if (this.runner.isTaskRunning(taskId)) {
       throw new Error('Task vẫn đang chạy — hãy bấm NGẮT NGAY trước khi gửi chỉ đạo nắn hướng.');
     }
-    if (this.runner.isDeskBusy(existing.deskId)) {
-      throw new Error('Bàn này đang bận chạy một task khác.');
+    if (this.runner.isDeskBusy(existing.deskId, existing.workspaceId)) {
+      throw new Error('Bàn này đang bận chạy một task khác ở dự án này.');
     }
-    const deskState = this.desks.getState(existing.deskId);
+    const deskState = this.desks.getState(existing.deskId, existing.workspaceId);
     const deskDef = deskState.definition;
     const instruction = payload.instruction.trim();
     const newImages = this.sharedContext.savePastedImages(
@@ -540,6 +548,8 @@ export class StudioOrchestrator {
   }
 
   async shutdown(): Promise<void> {
+    this.disposed = true;
+    this.autoWake.dispose();
     await this.runner.shutdownAll();
   }
 }

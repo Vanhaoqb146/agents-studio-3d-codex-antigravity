@@ -20,6 +20,7 @@ export interface SharedContextSnapshot {
 }
 
 export interface PublishContextPayload {
+  readonly workspaceId?: string;
   readonly workspacePath?: string;
   readonly headline?: string;
   readonly summary: string;

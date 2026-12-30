@@ -10,6 +10,7 @@ import {
   type NativeCodexSessionItem,
   type PastedImageAttachment,
   type PublishContextPayload,
+  type QuotaUsageSnapshot,
   type ReasoningEffort,
   type RuntimeHealthReport,
   type ServerWsMessage,
@@ -21,25 +22,35 @@ import {
   type WorkspaceRecord,
 } from '@agent-studio/shared';
 import { studioApi } from './apiClient.ts';
+import {
+  readInitialTabWorkspaceId,
+  reduceServerMessage,
+  upsertTaskList,
+} from './storeMessageReducer.ts';
 import type { StudioThemeMode } from '../theme/visualTokens.ts';
 
 export type StudioViewMode = '3d' | 'split';
 
 interface StudioUiStore {
   connected: boolean;
+  tabWorkspaceId: string | null;
   activeWorkspace: WorkspaceRecord | null;
   workspaces: readonly WorkspaceRecord[];
   desks: readonly DeskLiveState[];
+  runningDesksByWorkspace: Readonly<Record<string, readonly DeskId[]>>;
   tasks: readonly TaskRecord[];
   runtimeHealth: RuntimeHealthReport | null;
   liveAppPulses: readonly AntigravityLiveSessionPulse[];
   modelCatalog: ModelCatalogInfo | null;
+  quotaUsage: QuotaUsageSnapshot | null;
+  refreshingQuota: boolean;
   sharedContext: SharedContextSnapshot | null;
   nativeCodexSessions: readonly NativeCodexSessionItem[];
   nativeAgySessions: readonly NativeCodexSessionItem[];
 
   themeMode: StudioThemeMode;
   viewMode: StudioViewMode;
+  chatFocusFull: boolean;
   selectedDeskId: DeskId | null;
   assignModalDeskId: DeskId | null;
   isAssignModalOpen: boolean;
@@ -59,6 +70,7 @@ interface StudioUiStore {
   applyServerMessage: (msg: ServerWsMessage) => void;
   toggleThemeMode: () => void;
   setViewMode: (mode: StudioViewMode) => void;
+  toggleChatFocusFull: (open?: boolean) => void;
   selectDesk: (deskId: DeskId | null) => void;
   openAssignModal: (deskId?: DeskId) => void;
   closeAssignModal: () => void;
@@ -81,6 +93,7 @@ interface StudioUiStore {
   registerWorkspace: (path: string) => Promise<void>;
   selectWorkspace: (id: string) => Promise<void>;
   refreshHealth: () => Promise<void>;
+  refreshQuotaUsage: () => Promise<void>;
   updateDeskModel: (deskId: DeskId, payload: UpdateDeskModelPayload) => Promise<void>;
   publishContext: (payload: PublishContextPayload & { fromDeskId?: DeskId }) => Promise<void>;
   unlockDeskZone: (deskId: DeskId) => Promise<void>;
@@ -115,30 +128,27 @@ const initialDesks: DeskLiveState[] = DEFAULT_DESK_DEFINITIONS.map((definition) 
   updatedAt: new Date().toISOString(),
 }));
 
-function upsertTaskList(list: readonly TaskRecord[], updated: TaskRecord): TaskRecord[] {
-  const exists = list.some((item) => item.id === updated.id);
-  if (!exists) {
-    return [updated, ...list];
-  }
-  return list.map((item) => (item.id === updated.id ? updated : item));
-}
-
 export const useStudioStore = create<StudioUiStore>((set, get) => ({
   connected: false,
+  tabWorkspaceId: readInitialTabWorkspaceId(),
   activeWorkspace: null,
   workspaces: [],
   desks: initialDesks,
+  runningDesksByWorkspace: {},
   tasks: [],
   runtimeHealth: null,
   liveAppPulses: [],
   modelCatalog: null,
+  quotaUsage: null,
+  refreshingQuota: false,
   sharedContext: null,
   nativeCodexSessions: [],
   nativeAgySessions: [],
 
   themeMode: 'daylight',
   viewMode: '3d',
-  selectedDeskId: null,
+  chatFocusFull: false,
+  selectedDeskId: 'agy-lead',
   assignModalDeskId: null,
   isAssignModalOpen: false,
   isWorkspacePickerOpen: false,
@@ -159,7 +169,7 @@ export const useStudioStore = create<StudioUiStore>((set, get) => ({
     let disposed = false;
 
     void studioApi
-      .fetchSnapshot()
+      .fetchSnapshot(get().tabWorkspaceId ?? undefined)
       .then((snap) => get().applyServerMessage({ type: 'snapshot', payload: snap }))
       .catch(() => {
         // Reconnect loop handles retry
@@ -199,77 +209,7 @@ export const useStudioStore = create<StudioUiStore>((set, get) => ({
   },
 
   applyServerMessage: (msg: ServerWsMessage) => {
-    if (msg.type === 'snapshot') {
-      const snap: StudioSnapshot = msg.payload;
-      set({
-        activeWorkspace: snap.activeWorkspace,
-        workspaces: snap.workspaces,
-        desks: snap.desks,
-        tasks: snap.tasks,
-        runtimeHealth: snap.runtimeHealth,
-        liveAppPulses: snap.liveAppPulses,
-        modelCatalog: snap.modelCatalog,
-        sharedContext: snap.sharedContext,
-        nativeCodexSessions: snap.nativeCodexSessions,
-        nativeAgySessions: snap.nativeAgySessions ?? [],
-      });
-      return;
-    }
-
-    if (msg.type === 'desk.updated') {
-      set((state) => ({
-        desks: state.desks.map((d) =>
-          d.definition.id === msg.payload.definition.id ? msg.payload : d,
-        ),
-      }));
-      return;
-    }
-
-    if (msg.type === 'task.updated') {
-      set((state) => ({ tasks: upsertTaskList(state.tasks, msg.payload) }));
-      return;
-    }
-
-    if (msg.type === 'task.event') {
-      const ev = msg.payload;
-      set((state) => {
-        const existing = state.eventsByTaskId[ev.taskId] ?? [];
-        const existingIdx = existing.findIndex((item) => item.id === ev.id);
-        const nextList =
-          existingIdx >= 0
-            ? existing.map((item, idx) => (idx === existingIdx ? ev : item))
-            : [...existing, ev];
-        return {
-          eventsByTaskId: { ...state.eventsByTaskId, [ev.taskId]: nextList },
-        };
-      });
-      return;
-    }
-
-    if (msg.type === 'health.updated') {
-      set({ runtimeHealth: msg.payload });
-      return;
-    }
-
-    if (msg.type === 'app.pulses') {
-      set({ liveAppPulses: msg.payload });
-      return;
-    }
-
-    if (msg.type === 'context.updated') {
-      set({ sharedContext: msg.payload });
-      return;
-    }
-
-    if (msg.type === 'zone.conflict') {
-      const c = msg.payload;
-      set({
-        bannerMessage: {
-          kind: 'error',
-          text: `CẢNH BÁO ĐÈ FILE: Bàn ${c.deskId} vừa chạm vào "${c.filePath}" (đang bị khóa bởi ${c.ownerDeskId})!`,
-        },
-      });
-    }
+    set((state) => reduceServerMessage(state, msg));
   },
 
   toggleThemeMode: () =>
@@ -277,8 +217,14 @@ export const useStudioStore = create<StudioUiStore>((set, get) => ({
 
   setViewMode: (mode) => set({ viewMode: mode }),
 
+  toggleChatFocusFull: (open) =>
+    set((s) => ({ chatFocusFull: open ?? !s.chatFocusFull })),
+
   selectDesk: (deskId) => {
-    set({ selectedDeskId: deskId });
+    set((s) => ({
+      selectedDeskId: deskId,
+      ...(deskId === null && s.chatFocusFull ? { chatFocusFull: false } : {}),
+    }));
     if (!deskId) {
       return;
     }
@@ -342,6 +288,7 @@ export const useStudioStore = create<StudioUiStore>((set, get) => ({
     try {
       const res = await studioApi.pickNativeFolder();
       if (!res.cancelled && res.workspace) {
+        await get().selectWorkspace(res.workspace.id);
         set({
           bannerMessage: { kind: 'success', text: `Đã mở không gian dự án: ${res.workspace.name}` },
         });
@@ -383,23 +330,50 @@ export const useStudioStore = create<StudioUiStore>((set, get) => ({
 
   registerWorkspace: async (folderPath) => {
     const { workspace } = await studioApi.registerWorkspace(folderPath);
+    await get().selectWorkspace(workspace.id);
     set({ bannerMessage: { kind: 'success', text: `Đã mở không gian dự án: ${workspace.name}` } });
   },
 
   selectWorkspace: async (id) => {
-    await studioApi.selectWorkspace(id);
+    set({ tabWorkspaceId: id });
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.set('workspace', id);
+      window.history.replaceState({}, '', url.toString());
+    }
+    const snap = await studioApi.fetchSnapshot(id);
+    get().applyServerMessage({ type: 'snapshot', payload: snap });
   },
 
   refreshHealth: async () => {
     const { runtimeHealth } = await studioApi.refreshHealth();
+    const snap = await studioApi.fetchSnapshot(get().tabWorkspaceId ?? undefined);
+    get().applyServerMessage({ type: 'snapshot', payload: snap });
     set({
       runtimeHealth,
-      bannerMessage: { kind: 'info', text: 'Đã làm mới trạng thái Codex & danh sách Model.' },
+      bannerMessage: { kind: 'info', text: 'Đã làm mới trạng thái CLI, Quota & danh sách Model.' },
     });
   },
 
+  refreshQuotaUsage: async () => {
+    set({ refreshingQuota: true });
+    try {
+      const { quotaUsage } = await studioApi.refreshQuotaUsage();
+      set({ quotaUsage });
+    } catch (err) {
+      set({
+        bannerMessage: {
+          kind: 'error',
+          text: err instanceof Error ? err.message : 'Không thể làm mới thông số quota',
+        },
+      });
+    } finally {
+      set({ refreshingQuota: false });
+    }
+  },
+
   updateDeskModel: async (deskId, payload) => {
-    const { desk } = await studioApi.updateDeskModel(deskId, payload);
+    const { desk } = await studioApi.updateDeskModel(deskId, payload, get().activeWorkspace?.id);
     set((state) => ({
       desks: state.desks.map((d) => (d.definition.id === deskId ? desk : d)),
       bannerMessage: {
@@ -410,7 +384,10 @@ export const useStudioStore = create<StudioUiStore>((set, get) => ({
   },
 
   publishContext: async (payload) => {
-    const { sharedContext } = await studioApi.publishContext(payload);
+    const { sharedContext } = await studioApi.publishContext({
+      ...payload,
+      workspacePath: payload.workspacePath ?? get().activeWorkspace?.path,
+    });
     set({
       sharedContext,
       bannerMessage: { kind: 'success', text: 'Đã cập nhật Bộ nhớ Ngữ cảnh Chung cho cả đội.' },
@@ -418,7 +395,7 @@ export const useStudioStore = create<StudioUiStore>((set, get) => ({
   },
 
   unlockDeskZone: async (deskId) => {
-    const { sharedContext } = await studioApi.unlockDeskZone(deskId);
+    const { sharedContext } = await studioApi.unlockDeskZone(deskId, get().activeWorkspace?.id);
     set({
       sharedContext,
       bannerMessage: { kind: 'info', text: `Đã mở khóa vùng file của bàn ${deskId}.` },
@@ -426,7 +403,7 @@ export const useStudioStore = create<StudioUiStore>((set, get) => ({
   },
 
   refreshNativeCodexSessions: async () => {
-    const { sessions } = await studioApi.fetchNativeCodexSessions();
+    const { sessions } = await studioApi.fetchNativeCodexSessions(get().activeWorkspace?.id);
     set({ nativeCodexSessions: sessions });
   },
 
@@ -494,6 +471,6 @@ export const useStudioStore = create<StudioUiStore>((set, get) => ({
   },
 
   resetDesk: async (deskId) => {
-    await studioApi.resetDesk(deskId);
+    await studioApi.resetDesk(deskId, get().activeWorkspace?.id);
   },
 }));

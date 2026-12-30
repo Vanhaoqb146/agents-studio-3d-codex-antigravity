@@ -27,9 +27,9 @@ function CameraRig({
   const widthBucket = Math.round(size.width / 80);
 
   useEffect(() => {
-    const aspect = Math.max(0.65, size.width / Math.max(1, size.height));
-    // Ensure the full 16.2-unit-wide 3D room (all 3 desks) fits comfortably at any pane width
-    const dist = Math.min(22.5, Math.max(14.5, 8.7 / (aspect * 0.364)));
+    const aspect = Math.max(0.45, size.width / Math.max(1, size.height));
+    // Ensure the full 16.2-unit-wide 3D room (all 3 desks) fits cleanly even in a compact left rail
+    const dist = Math.min(25.5, Math.max(14.5, 9.2 / (aspect * 0.364)));
     const targetX = selectedDesk ? selectedDesk.definition.coordinates.x * 0.08 : 0;
     const targetZ = selectedDesk ? selectedDesk.definition.coordinates.z * 0.08 : 0;
 
@@ -287,7 +287,7 @@ export function StudioCanvas() {
           const { definition, visualState, modelConfig, lockedPaths } = desk;
           const theme = VISUAL_STATE_THEMES[visualState];
           const isSelected = selectedDeskId === (definition.id as DeskId);
-          const cardWidthClass = selectedDeskId ? 'w-56' : 'w-64';
+          const cardWidthClass = selectedDeskId ? 'w-48' : 'w-64';
 
           return (
             <div
@@ -320,7 +320,7 @@ export function StudioCanvas() {
                   {definition.badgeLabel}
                 </span>
                 <span
-                  className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-semibold ${getPillClass(theme, themeMode)}`}
+                  className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-1.5 py-0.5 text-[10px] font-semibold ${getPillClass(theme, themeMode)}`}
                 >
                   <span className={`h-1.5 w-1.5 rounded-full ${theme.dotClass}`} />
                   {theme.label}

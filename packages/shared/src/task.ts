@@ -76,6 +76,7 @@ export interface DirectoryBrowseResult {
 
 export interface CreateTaskPayload {
   readonly workspaceId: string;
+  readonly workspacePath?: string;
   readonly deskId: DeskId;
   readonly prompt: string;
   readonly title?: string;
@@ -88,6 +89,7 @@ export interface CreateTaskPayload {
   readonly injectSharedContext?: boolean;
   readonly fullApproval?: boolean;
   readonly autoOrchestrate?: boolean;
+  readonly notifyWhenDone?: boolean;
   readonly dryRun?: boolean;
 }
 

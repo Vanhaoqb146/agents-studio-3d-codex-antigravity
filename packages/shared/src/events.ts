@@ -66,14 +66,62 @@ export interface ModelCatalogInfo {
   readonly agyModels: readonly ModelOption[];
 }
 
+export interface UsageBucket {
+  readonly id: string;
+  readonly label: string;
+  readonly window: '5h' | 'weekly' | 'credits' | 'other';
+  readonly remainingPercent: number;
+  readonly usedPercent: number;
+  readonly resetAt: string | null;
+  readonly description?: string;
+}
+
+export interface UsageGroup {
+  readonly name: string;
+  readonly description?: string;
+  readonly buckets: readonly UsageBucket[];
+}
+
+export interface AntigravityQuotaSummary {
+  readonly available: boolean;
+  readonly planSummary: string | null;
+  readonly groups: readonly UsageGroup[];
+  readonly error?: string;
+}
+
+export interface CodexQuotaSummary {
+  readonly available: boolean;
+  readonly planType: string | null;
+  readonly primaryRemainingPercent: number | null;
+  readonly primaryWindowMinutes: number | null;
+  readonly primaryResetAt: string | null;
+  readonly secondaryRemainingPercent: number | null;
+  readonly secondaryWindowMinutes: number | null;
+  readonly secondaryResetAt: string | null;
+  readonly lastContextUsedTokens: number | null;
+  readonly contextWindowTokens: number | null;
+  readonly lastSampledAt: string | null;
+  readonly sourceSessionId: string | null;
+  readonly staleAfterReset: boolean;
+  readonly error?: string;
+}
+
+export interface QuotaUsageSnapshot {
+  readonly checkedAt: string;
+  readonly antigravity: AntigravityQuotaSummary;
+  readonly codex: CodexQuotaSummary;
+}
+
 export interface StudioSnapshot {
   readonly activeWorkspace: WorkspaceRecord | null;
   readonly workspaces: readonly WorkspaceRecord[];
   readonly desks: readonly DeskLiveState[];
+  readonly runningDesksByWorkspace?: Readonly<Record<string, readonly DeskId[]>>;
   readonly tasks: readonly TaskRecord[];
   readonly runtimeHealth: RuntimeHealthReport;
   readonly liveAppPulses: readonly AntigravityLiveSessionPulse[];
   readonly modelCatalog: ModelCatalogInfo;
+  readonly quotaUsage?: QuotaUsageSnapshot;
   readonly sharedContext: SharedContextSnapshot | null;
   readonly nativeCodexSessions: readonly NativeCodexSessionItem[];
   readonly nativeAgySessions: readonly NativeCodexSessionItem[];
@@ -85,6 +133,7 @@ export type ServerWsMessage =
   | { readonly type: 'task.updated'; readonly payload: TaskRecord }
   | { readonly type: 'task.event'; readonly payload: TaskEventRecord }
   | { readonly type: 'health.updated'; readonly payload: RuntimeHealthReport }
+  | { readonly type: 'usage.updated'; readonly payload: QuotaUsageSnapshot }
   | {
       readonly type: 'app.pulses';
       readonly payload: readonly AntigravityLiveSessionPulse[];

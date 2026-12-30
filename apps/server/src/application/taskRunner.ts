@@ -29,6 +29,7 @@ function cleanPreviewText(text: string, limit = 200): string {
 interface ActiveTaskExecution {
   readonly taskId: string;
   readonly deskId: DeskId;
+  readonly workspaceId: string;
   readonly handle: ActiveAdapterRun;
   manuallyInterrupted: boolean;
 }
@@ -40,6 +41,7 @@ export class TaskExecutionRunner {
   private readonly desks: DeskRegistry;
   private readonly adapters: Record<EngineId, AgentRuntimeAdapter>;
   private readonly emit: (msg: ServerWsMessage) => void;
+  private readonly onTaskSettled?: (task: TaskRecord) => void;
   private readonly activeRuns = new Map<string, ActiveTaskExecution>();
 
   constructor(params: {
@@ -49,6 +51,7 @@ export class TaskExecutionRunner {
     desks: DeskRegistry;
     adapters: Record<EngineId, AgentRuntimeAdapter>;
     emit: (msg: ServerWsMessage) => void;
+    onTaskSettled?: (task: TaskRecord) => void;
   }) {
     this.repo = params.repo;
     this.gitService = params.gitService;
@@ -56,19 +59,38 @@ export class TaskExecutionRunner {
     this.desks = params.desks;
     this.adapters = params.adapters;
     this.emit = params.emit;
+    this.onTaskSettled = params.onTaskSettled;
   }
 
   isTaskRunning(taskId: string): boolean {
     return this.activeRuns.has(taskId);
   }
 
-  isDeskBusy(deskId: DeskId): boolean {
-    return Array.from(this.activeRuns.values()).some((run) => run.deskId === deskId);
+  isDeskBusy(deskId: DeskId, workspaceId?: string): boolean {
+    return Array.from(this.activeRuns.values()).some(
+      (run) =>
+        run.deskId === deskId && (workspaceId === undefined || run.workspaceId === workspaceId),
+    );
   }
 
-  getRunningTaskIdForDesk(deskId: DeskId): string | null {
-    const found = Array.from(this.activeRuns.values()).find((run) => run.deskId === deskId);
+  getRunningTaskIdForDesk(deskId: DeskId, workspaceId?: string): string | null {
+    const found = Array.from(this.activeRuns.values()).find(
+      (run) =>
+        run.deskId === deskId && (workspaceId === undefined || run.workspaceId === workspaceId),
+    );
     return found?.taskId ?? null;
+  }
+
+  listRunningDesksByWorkspace(): Record<string, DeskId[]> {
+    const result: Record<string, DeskId[]> = {};
+    for (const run of this.activeRuns.values()) {
+      const list = result[run.workspaceId] ?? [];
+      if (!list.includes(run.deskId)) {
+        list.push(run.deskId);
+      }
+      result[run.workspaceId] = list;
+    }
+    return result;
   }
 
   recordEvent(
@@ -107,12 +129,16 @@ export class TaskExecutionRunner {
     let currentTask = params.initialTask;
     const adapter = this.adapters[deskDef.engine];
 
-    this.desks.transition(deskDef.id, {
-      visualState: 'thinking',
-      activeTaskId: currentTask.id,
-      headline: currentTask.title,
-      detail: 'Đang khởi tạo tiến trình…',
-    });
+    this.desks.transition(
+      deskDef.id,
+      {
+        visualState: 'thinking',
+        activeTaskId: currentTask.id,
+        headline: currentTask.title,
+        detail: 'Đang khởi tạo tiến trình…',
+      },
+      currentTask.workspaceId,
+    );
 
     const streamEventsByKey = new Map<string, TaskEventRecord>();
     let lastMessageStreamKey: string | null = null;
@@ -283,18 +309,31 @@ export class TaskExecutionRunner {
           }
 
           const persisted = upsertTurnEvent(ev);
-          this.desks.transition(deskDef.id, {
-            visualState: ev.visualState === 'done' ? 'thinking' : ev.visualState,
-            activeTaskId: currentTask.id,
-            headline: currentTask.title,
-            detail: cleanPreviewText(persisted.summary, 160),
-          });
+          // Do not mark the whole desk red ('error') when a mid-turn command/test fails (exit != 0);
+          // keep showing active work until the task itself either fails fatally or completes.
+          const deskVisual: DeskVisualState =
+            ev.visualState === 'done'
+              ? 'thinking'
+              : ev.visualState === 'error' && ev.kind !== 'error'
+                ? 'running_cmd'
+                : ev.visualState;
+          this.desks.transition(
+            deskDef.id,
+            {
+              visualState: deskVisual,
+              activeTaskId: currentTask.id,
+              headline: currentTask.title,
+              detail: cleanPreviewText(persisted.summary, 160),
+            },
+            currentTask.workspaceId,
+          );
         },
       });
 
       activeExecution = {
         taskId: currentTask.id,
         deskId: deskDef.id,
+        workspaceId: currentTask.workspaceId,
         handle,
         manuallyInterrupted: false,
       };
@@ -366,12 +405,17 @@ export class TaskExecutionRunner {
           }
         }
 
-        this.desks.transition(deskDef.id, {
-          visualState: nextVisual,
-          activeTaskId: currentTask.id,
-          headline: currentTask.title,
-          detail: summaryText,
-        });
+        this.desks.transition(
+          deskDef.id,
+          {
+            visualState: nextVisual,
+            activeTaskId: currentTask.id,
+            headline: currentTask.title,
+            detail: summaryText,
+          },
+          currentTask.workspaceId,
+        );
+        this.onTaskSettled?.(currentTask);
       })
       .catch((err) => {
         flushPendingStreamUpdate();
@@ -387,12 +431,17 @@ export class TaskExecutionRunner {
           };
           this.repo.updateTask(currentTask);
           this.emit({ type: 'task.updated', payload: currentTask });
-          this.desks.transition(deskDef.id, {
-            visualState: 'interrupted',
-            activeTaskId: currentTask.id,
-            headline: currentTask.title,
-            detail: 'Đã ngắt — chờ anh Nắn hướng hoặc Hủy nhánh',
-          });
+          this.desks.transition(
+            deskDef.id,
+            {
+              visualState: 'interrupted',
+              activeTaskId: currentTask.id,
+              headline: currentTask.title,
+              detail: 'Đã ngắt — chờ anh Nắn hướng hoặc Hủy nhánh',
+            },
+            currentTask.workspaceId,
+          );
+          this.onTaskSettled?.(currentTask);
           return;
         }
         const msg = err instanceof Error ? err.message : String(err);
@@ -445,11 +494,16 @@ export class TaskExecutionRunner {
         detail: errorMessage,
       });
     }
-    this.desks.transition(deskId, {
-      visualState: 'error',
-      activeTaskId: failed.id,
-      headline: failed.title,
-      detail: errorMessage.slice(0, 160),
-    });
+    this.desks.transition(
+      deskId,
+      {
+        visualState: 'error',
+        activeTaskId: failed.id,
+        headline: failed.title,
+        detail: errorMessage.slice(0, 160),
+      },
+      failed.workspaceId,
+    );
+    this.onTaskSettled?.(failed);
   }
 }

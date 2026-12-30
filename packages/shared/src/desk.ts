@@ -57,6 +57,7 @@ export interface DeskDefinition {
 }
 
 export interface DeskLiveState {
+  readonly workspaceId?: string;
   readonly definition: DeskDefinition;
   readonly visualState: DeskVisualState;
   readonly activeTaskId: string | null;

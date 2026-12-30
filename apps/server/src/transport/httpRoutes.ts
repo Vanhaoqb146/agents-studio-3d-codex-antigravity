@@ -38,6 +38,7 @@ const updateDeskModelSchema = z.object({
 });
 
 const publishContextSchema = z.object({
+  workspaceId: z.string().optional(),
   workspacePath: z.string().optional(),
   fromDeskId: deskIdSchema.optional(),
   headline: z.string().max(140).optional(),
@@ -51,6 +52,7 @@ const publishContextSchema = z.object({
 
 const createTaskSchema = z.object({
   workspaceId: z.string().default(''),
+  workspacePath: z.string().optional(),
   deskId: deskIdSchema,
   prompt: z.string().min(2, 'Nội dung giao việc quá ngắn'),
   title: z.string().max(120).optional(),
@@ -63,6 +65,7 @@ const createTaskSchema = z.object({
   injectSharedContext: z.boolean().optional(),
   fullApproval: z.boolean().optional(),
   autoOrchestrate: z.boolean().optional(),
+  notifyWhenDone: z.boolean().optional(),
   dryRun: z.boolean().optional(),
 });
 
@@ -113,7 +116,16 @@ export function registerHttpRoutes(app: FastifyInstance, orchestrator: StudioOrc
     reply.code(status).send({ error: message });
   });
 
-  app.get('/api/snapshot', async () => orchestrator.getSnapshot());
+  app.get('/api/snapshot', async (req) => {
+    const query = z.object({ workspaceId: z.string().optional() }).parse(req.query);
+    return orchestrator.getSnapshot(query.workspaceId);
+  });
+
+  app.get('/api/usage', async () => ({ quotaUsage: orchestrator.getQuotaUsage() }));
+
+  app.post('/api/usage/refresh', async () => ({
+    quotaUsage: await orchestrator.refreshQuotaUsage(),
+  }));
 
   app.get('/api/fs/browse', async (req) => {
     const query = z.object({ path: z.string().optional() }).parse(req.query);
@@ -185,9 +197,10 @@ export function registerHttpRoutes(app: FastifyInstance, orchestrator: StudioOrc
     return { workspace: orchestrator.selectWorkspace(id) };
   });
 
-  app.get('/api/context', async () => ({
-    sharedContext: orchestrator.getSharedContext(),
-  }));
+  app.get('/api/context', async (req) => {
+    const query = z.object({ workspaceId: z.string().optional() }).parse(req.query);
+    return { sharedContext: orchestrator.getSharedContext(query.workspaceId) };
+  });
 
   app.post('/api/context/publish', async (req) => {
     const body = publishContextSchema.parse(req.body);
@@ -196,22 +209,26 @@ export function registerHttpRoutes(app: FastifyInstance, orchestrator: StudioOrc
   });
 
   app.post('/api/context/unlock', async (req) => {
-    const { deskId } = z.object({ deskId: deskIdSchema }).parse(req.body);
-    return { sharedContext: orchestrator.unlockDeskZone(deskId) };
+    const { deskId, workspaceId } = z
+      .object({ deskId: deskIdSchema, workspaceId: z.string().optional() })
+      .parse(req.body);
+    return { sharedContext: orchestrator.unlockDeskZone(deskId, workspaceId) };
   });
 
-  app.get('/api/codex/sessions', async () => ({
-    sessions: orchestrator.getNativeCodexSessions(),
-  }));
+  app.get('/api/codex/sessions', async (req) => {
+    const query = z.object({ workspaceId: z.string().optional() }).parse(req.query);
+    return { sessions: orchestrator.getNativeCodexSessions(query.workspaceId) };
+  });
 
   app.get('/api/codex/sessions/:threadId/events', async (req) => {
     const { threadId } = z.object({ threadId: z.string().min(1) }).parse(req.params);
     return orchestrator.getNativeSessionEvents('codex', threadId);
   });
 
-  app.get('/api/antigravity/sessions', async () => ({
-    sessions: orchestrator.getNativeAgySessions(),
-  }));
+  app.get('/api/antigravity/sessions', async (req) => {
+    const query = z.object({ workspaceId: z.string().optional() }).parse(req.query);
+    return { sessions: orchestrator.getNativeAgySessions(query.workspaceId) };
+  });
 
   app.get('/api/antigravity/sessions/:threadId/events', async (req) => {
     const { threadId } = z.object({ threadId: z.string().min(1) }).parse(req.params);
@@ -220,19 +237,26 @@ export function registerHttpRoutes(app: FastifyInstance, orchestrator: StudioOrc
 
   app.post('/api/desks/:deskId/model', async (req) => {
     const { deskId } = z.object({ deskId: deskIdSchema }).parse(req.params);
+    const query = z.object({ workspaceId: z.string().optional() }).parse(req.query);
     const body = updateDeskModelSchema.parse(req.body);
-    return { desk: orchestrator.updateDeskModel(deskId as DeskId, body) };
+    return { desk: orchestrator.updateDeskModel(deskId as DeskId, body, query.workspaceId) };
   });
 
   app.post('/api/desks/:deskId/reset', async (req) => {
     const { deskId } = z.object({ deskId: deskIdSchema }).parse(req.params);
-    return { desk: orchestrator.resetDeskIfIdle(deskId as DeskId) };
+    const query = z.object({ workspaceId: z.string().optional() }).parse(req.query);
+    return { desk: orchestrator.resetDeskIfIdle(deskId as DeskId, query.workspaceId) };
   });
 
   app.post('/api/desks/:deskId/interrupt', async (req) => {
     const { deskId } = z.object({ deskId: deskIdSchema }).parse(req.params);
+    const query = z.object({ workspaceId: z.string().optional() }).parse(req.query);
     const body = req.body ? interruptSchema.parse(req.body) : {};
-    const task = await orchestrator.interruptDesk(deskId as DeskId, Boolean(body.force));
+    const task = await orchestrator.interruptDesk(
+      deskId as DeskId,
+      Boolean(body.force),
+      query.workspaceId,
+    );
     return { task };
   });
 
@@ -254,9 +278,16 @@ export function registerHttpRoutes(app: FastifyInstance, orchestrator: StudioOrc
   app.get('/api/tasks/:id/wait', async (req) => {
     const { id } = z.object({ id: z.string().min(1) }).parse(req.params);
     const query = z
-      .object({ timeoutMs: z.coerce.number().int().min(500).max(300_000).optional() })
+      .object({
+        timeoutMs: z.coerce.number().int().min(500).max(300_000).optional(),
+        armWake: z.coerce.boolean().optional(),
+      })
       .parse(req.query);
-    return orchestrator.waitForTaskSettled(id, query.timeoutMs ?? 180_000);
+    return orchestrator.waitForTaskSettled(
+      id,
+      query.timeoutMs ?? 150_000,
+      Boolean(query.armWake),
+    );
   });
 
   app.post('/api/tasks/:id/interrupt', async (req) => {

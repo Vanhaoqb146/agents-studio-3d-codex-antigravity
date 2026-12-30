@@ -29,7 +29,7 @@ export function BottomTaskDock() {
       )}
 
       <div
-        className={`pointer-events-auto flex flex-wrap items-center gap-2 rounded-2xl border p-2 shadow-xl backdrop-blur-xl ${
+        className={`pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-2xl border p-1.5 shadow-xl backdrop-blur-xl ${
           isLight
             ? 'border-slate-300/90 bg-white/92 text-slate-900'
             : 'border-slate-800/90 bg-slate-900/90 text-slate-100'
@@ -43,7 +43,7 @@ export function BottomTaskDock() {
             <div
               key={desk.definition.id}
               onClick={() => selectDesk(desk.definition.id)}
-              className={`flex items-center gap-2.5 rounded-xl border px-3 py-1.5 transition cursor-pointer ${
+              className={`flex min-w-[118px] flex-1 items-center gap-2 rounded-xl border px-2.5 py-1.5 transition cursor-pointer ${
                 isLight
                   ? isSelected
                     ? 'border-sky-500 bg-sky-50/90 ring-1 ring-sky-500/30'
@@ -54,16 +54,16 @@ export function BottomTaskDock() {
               }`}
               title={`Phím tắt Alt+${index + 1} — ${desk.definition.title}`}
             >
-              <span className={`h-2.5 w-2.5 rounded-full shrink-0 ${theme.dotClass}`} />
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
+              <span className={`h-2 w-2 rounded-full shrink-0 ${theme.dotClass}`} />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1">
                   <span className="text-[10px] font-mono font-bold text-slate-400">#{index + 1}</span>
-                  <span className="text-xs font-bold truncate max-w-[160px]">
+                  <span className="text-[11px] font-bold truncate">
                     {desk.definition.title}
                   </span>
                 </div>
                 <div
-                  className={`text-[10px] font-medium truncate max-w-[165px] ${
+                  className={`text-[10px] font-medium truncate ${
                     isLight ? 'text-slate-600' : 'text-slate-400'
                   }`}
                 >
@@ -78,10 +78,10 @@ export function BottomTaskDock() {
                     e.stopPropagation();
                     void interruptTask(desk.activeTaskId!);
                   }}
-                  className="rounded-md bg-rose-600 p-1 text-white hover:bg-rose-500 cursor-pointer"
+                  className="shrink-0 rounded-md bg-rose-600 p-1 text-white hover:bg-rose-500 cursor-pointer"
                   title="Ngắt ngay tiến trình bàn này"
                 >
-                  <OctagonX className="h-3.5 w-3.5" />
+                  <OctagonX className="h-3 w-3" />
                 </button>
               )}
             </div>

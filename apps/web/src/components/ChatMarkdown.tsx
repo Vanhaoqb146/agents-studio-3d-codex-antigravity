@@ -8,6 +8,7 @@ import {
   isCodeFilePath,
   stripFileAnchorAndDecode,
 } from './MediaPreviewStrip.tsx';
+import { parseMarkdownBlocks } from './markdownParser.ts';
 
 function renderInlineMarkdown(
   text: string,
@@ -18,7 +19,7 @@ function renderInlineMarkdown(
 ): ReactNode[] {
   const nodes: ReactNode[] = [];
   const tokenRegex =
-    /(!\[[^\]\n]*\]\([^)\s]+\)|`[^`\n]+`|\*\*[^*\n]+?\*\*|\[[^\]\n]+\]\([^)\s]+\))/g;
+    /(!\[[^\]\n]*\]\([^)\s]+\)|<br\s*\/?>|`[^`\n]+`|\*\*[^*\n]+?\*\*|\*(?!\s)[^*\n]*?(?<!\s)\*|\[[^\]\n]+\]\([^)\s]+\))/gi;
 
   let lastIndex = 0;
   let match: RegExpExecArray | null;
@@ -60,6 +61,8 @@ function renderInlineMarkdown(
       } else {
         nodes.push(token);
       }
+    } else if (/^<br\s*\/?>$/i.test(token)) {
+      nodes.push(<br key={`br-${keyIdx++}`} />);
     } else if (token.startsWith('`') && token.endsWith('`')) {
       nodes.push(
         <code
@@ -82,6 +85,18 @@ function renderInlineMarkdown(
             renderedInlineImages,
           )}
         </strong>,
+      );
+    } else if (token.startsWith('*') && token.endsWith('*') && token.length > 2) {
+      nodes.push(
+        <em key={`em-${keyIdx++}`} className="italic">
+          {renderInlineMarkdown(
+            token.slice(1, -1),
+            isLight,
+            themeMode,
+            onFileAction,
+            renderedInlineImages,
+          )}
+        </em>,
       );
     } else if (token.startsWith('[')) {
       const linkMatch = /^\[([^\]\n]+)\]\(([^)\s]+)\)$/.exec(token);
@@ -147,94 +162,6 @@ function renderInlineMarkdown(
   return nodes;
 }
 
-type BlockNode =
-  | { type: 'code'; lang: string; code: string }
-  | { type: 'heading'; level: number; text: string }
-  | { type: 'ul'; items: string[] }
-  | { type: 'ol'; items: string[] }
-  | { type: 'paragraph'; lines: string[] };
-
-function parseMarkdownBlocks(raw: string): BlockNode[] {
-  const lines = raw.replace(/\r\n/g, '\n').split('\n');
-  const blocks: BlockNode[] = [];
-  let i = 0;
-
-  while (i < lines.length) {
-    const line = lines[i] ?? '';
-    const trimmed = line.trim();
-
-    if (!trimmed) {
-      i += 1;
-      continue;
-    }
-
-    if (trimmed.startsWith('```')) {
-      const lang = trimmed.slice(3).trim();
-      const codeLines: string[] = [];
-      i += 1;
-      while (i < lines.length && !(lines[i] ?? '').trim().startsWith('```')) {
-        codeLines.push(lines[i] ?? '');
-        i += 1;
-      }
-      if (i < lines.length) {
-        i += 1;
-      }
-      blocks.push({ type: 'code', lang, code: codeLines.join('\n') });
-      continue;
-    }
-
-    const headingMatch = /^(#{1,4})\s+(.+)$/.exec(trimmed);
-    if (headingMatch) {
-      blocks.push({
-        type: 'heading',
-        level: headingMatch[1]?.length ?? 3,
-        text: headingMatch[2] ?? '',
-      });
-      i += 1;
-      continue;
-    }
-
-    if (/^[-*•]\s+/.test(trimmed)) {
-      const items: string[] = [];
-      while (i < lines.length && /^[-*•]\s+/.test((lines[i] ?? '').trim())) {
-        items.push((lines[i] ?? '').trim().replace(/^[-*•]\s+/, ''));
-        i += 1;
-      }
-      blocks.push({ type: 'ul', items });
-      continue;
-    }
-
-    if (/^\d+\.\s+/.test(trimmed)) {
-      const items: string[] = [];
-      while (i < lines.length && /^\d+\.\s+/.test((lines[i] ?? '').trim())) {
-        items.push((lines[i] ?? '').trim().replace(/^\d+\.\s+/, ''));
-        i += 1;
-      }
-      blocks.push({ type: 'ol', items });
-      continue;
-    }
-
-    const paraLines: string[] = [];
-    while (i < lines.length) {
-      const cur = (lines[i] ?? '').trim();
-      if (
-        !cur ||
-        cur.startsWith('```') ||
-        /^#{1,4}\s+/.test(cur) ||
-        /^[-*•]\s+/.test(cur) ||
-        /^\d+\.\s+/.test(cur)
-      ) {
-        break;
-      }
-      paraLines.push(lines[i] ?? '');
-      i += 1;
-    }
-    blocks.push({ type: 'paragraph', lines: paraLines });
-  }
-
-  return blocks;
-}
-
 export function ChatMarkdown({
   content,
   themeMode,
@@ -287,6 +214,138 @@ export function ChatMarkdown({
                 handleFileAction,
                 renderedInlineImages,
               )}
+            </div>
+          );
+        }
+
+        if (block.type === 'hr') {
+          return (
+            <hr
+              key={idx}
+              className={`my-2 border-0 border-t ${
+                isLight ? 'border-slate-200' : 'border-slate-700/80'
+              }`}
+            />
+          );
+        }
+
+        if (block.type === 'blockquote') {
+          return (
+            <blockquote
+              key={idx}
+              className={`my-1.5 border-l-3 pl-3 py-0.5 italic ${
+                isLight
+                  ? 'border-sky-400 bg-sky-50/50 text-slate-700'
+                  : 'border-sky-500 bg-sky-950/30 text-slate-300'
+              }`}
+            >
+              {block.lines.map((ln, lnIdx) => (
+                <span key={lnIdx}>
+                  {lnIdx > 0 && <br />}
+                  {renderInlineMarkdown(
+                    ln,
+                    isLight,
+                    themeMode,
+                    handleFileAction,
+                    renderedInlineImages,
+                  )}
+                </span>
+              ))}
+            </blockquote>
+          );
+        }
+
+        if (block.type === 'table') {
+          return (
+            <div
+              key={idx}
+              className={`my-2 overflow-x-auto rounded-xl border ${
+                isLight ? 'border-slate-200 bg-white' : 'border-slate-700 bg-slate-900/80'
+              }`}
+            >
+              <table className="min-w-full border-collapse text-left text-[12px] leading-relaxed">
+                <thead>
+                  <tr
+                    className={
+                      isLight
+                        ? 'border-b border-slate-200 bg-slate-100/90 text-slate-900'
+                        : 'border-b border-slate-700 bg-slate-800/90 text-slate-100'
+                    }
+                  >
+                    {block.headers.map((header, colIdx) => {
+                      const align = block.alignments[colIdx] ?? 'left';
+                      const alignClass =
+                        align === 'center'
+                          ? 'text-center'
+                          : align === 'right'
+                            ? 'text-right'
+                            : 'text-left';
+                      return (
+                        <th
+                          key={colIdx}
+                          className={`min-w-[110px] px-3 py-2 align-top font-bold ${alignClass} ${
+                            colIdx > 0
+                              ? isLight
+                                ? 'border-l border-slate-200/80'
+                                : 'border-l border-slate-700/80'
+                              : ''
+                          }`}
+                        >
+                          {renderInlineMarkdown(
+                            header,
+                            isLight,
+                            themeMode,
+                            handleFileAction,
+                            renderedInlineImages,
+                          )}
+                        </th>
+                      );
+                    })}
+                  </tr>
+                </thead>
+                <tbody>
+                  {block.rows.map((row, rowIdx) => (
+                    <tr
+                      key={rowIdx}
+                      className={`border-t ${
+                        isLight
+                          ? 'border-slate-200/80 even:bg-slate-50/70'
+                          : 'border-slate-800 even:bg-slate-800/35'
+                      }`}
+                    >
+                      {row.map((cell, colIdx) => {
+                        const align = block.alignments[colIdx] ?? 'left';
+                        const alignClass =
+                          align === 'center'
+                            ? 'text-center'
+                            : align === 'right'
+                              ? 'text-right'
+                              : 'text-left';
+                        return (
+                          <td
+                            key={colIdx}
+                            className={`min-w-[120px] px-3 py-2 align-top break-words ${alignClass} ${
+                              colIdx > 0
+                                ? isLight
+                                  ? 'border-l border-slate-200/70'
+                                  : 'border-l border-slate-800/90'
+                                : ''
+                            }`}
+                          >
+                            {renderInlineMarkdown(
+                              cell,
+                              isLight,
+                              themeMode,
+                              handleFileAction,
+                              renderedInlineImages,
+                            )}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           );
         }

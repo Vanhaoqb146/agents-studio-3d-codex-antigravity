@@ -13,11 +13,29 @@ const FALLBACK_CODEX_MODELS: readonly ModelOption[] = [
 
 const FALLBACK_AGY_MODELS: readonly ModelOption[] = [
   { slug: '', displayName: 'Mặc định theo tài khoản App', engine: 'antigravity' },
-  { slug: 'gemini-4-carbon-high', displayName: 'Gemini 4 Carbon (High)', engine: 'antigravity' },
-  { slug: 'gemini-4-neon-high', displayName: 'Gemini 4 Neon (High)', engine: 'antigravity' },
-  { slug: 'gemini-4-hydrogen-high', displayName: 'Gemini 4 Hydrogen (High)', engine: 'antigravity' },
-  { slug: 'claude-sonnet-5-5-high', displayName: 'Claude Sonnet 5.5 (High)', engine: 'antigravity' },
+  { slug: 'gemini-4-neon-high', displayName: 'Gemini Neon (High)', engine: 'antigravity' },
+  { slug: 'gemini-4-neon-xhigh', displayName: 'Gemini Neon (XHigh)', engine: 'antigravity' },
+  { slug: 'gemini-4-neon-medium', displayName: 'Gemini Neon (Medium)', engine: 'antigravity' },
+  { slug: 'gemini-4-neon-low', displayName: 'Gemini Neon (Low)', engine: 'antigravity' },
+  { slug: 'gemini-4-carbon-high', displayName: 'Gemini Carbon (High)', engine: 'antigravity' },
+  { slug: 'gemini-4-carbon-medium', displayName: 'Gemini Carbon (Medium)', engine: 'antigravity' },
+  { slug: 'gemini-4-carbon-low', displayName: 'Gemini Carbon (Low)', engine: 'antigravity' },
+  { slug: 'gemini-helium-high', displayName: 'Gemini Helium (High)', engine: 'antigravity' },
+  { slug: 'gemini-helium-xhigh', displayName: 'Gemini Helium (XHigh)', engine: 'antigravity' },
+  { slug: 'gemini-helium-medium', displayName: 'Gemini Helium (Medium)', engine: 'antigravity' },
+  { slug: 'gemini-helium-low', displayName: 'Gemini Helium (Low)', engine: 'antigravity' },
+  { slug: 'gemini-4-hydrogen-high', displayName: 'Gemini Hydrogen (High)', engine: 'antigravity' },
+  { slug: 'gemini-4-hydrogen-xhigh', displayName: 'Gemini Hydrogen (XHigh)', engine: 'antigravity' },
+  { slug: 'gemini-4-hydrogen-medium', displayName: 'Gemini Hydrogen (Medium)', engine: 'antigravity' },
+  { slug: 'gemini-4-hydrogen-low', displayName: 'Gemini Hydrogen (Low)', engine: 'antigravity' },
+  { slug: 'gemini-pro-orchestrator-neon', displayName: 'Orchestrator (Neon)', engine: 'antigravity' },
+  { slug: 'gemini-pro-orchestrator', displayName: 'Orchestrator (Carbon)', engine: 'antigravity' },
   { slug: 'claude-opus-5-5-high', displayName: 'Claude Opus 5.5 (High)', engine: 'antigravity' },
+  { slug: 'claude-opus-5-5-medium', displayName: 'Claude Opus 5.5 (Medium)', engine: 'antigravity' },
+  { slug: 'claude-opus-5-5-low', displayName: 'Claude Opus 5.5 (Low)', engine: 'antigravity' },
+  { slug: 'claude-sonnet-5-5-high', displayName: 'Claude Sonnet 5.5 (High)', engine: 'antigravity' },
+  { slug: 'claude-sonnet-5-5-medium', displayName: 'Claude Sonnet 5.5 (Medium)', engine: 'antigravity' },
+  { slug: 'claude-sonnet-5-5-low', displayName: 'Claude Sonnet 5.5 (Low)', engine: 'antigravity' },
 ];
 
 const VALID_EFFORTS = new Set<ReasoningEffort>(['low', 'medium', 'high', 'xhigh']);
@@ -113,7 +131,7 @@ function discoverLiveAgyModels(): ModelOption[] {
   try {
     const out = execFileSync(agyBin, ['models'], {
       encoding: 'utf8',
-      timeout: 5000,
+      timeout: 10_000,
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
     });

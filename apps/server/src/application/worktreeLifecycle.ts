@@ -101,7 +101,7 @@ export class WorktreeReviewCoordinator {
     };
     this.repo.updateTask(updated);
     this.emit({ type: 'task.updated', payload: updated });
-    this.desks.resetIfBoundToTask(task.deskId, task.id);
+    this.desks.resetIfBoundToTask(task.deskId, task.id, task.workspaceId);
     return updated;
   }
 
@@ -127,7 +127,7 @@ export class WorktreeReviewCoordinator {
     };
     this.repo.updateTask(updated);
     this.emit({ type: 'task.updated', payload: updated });
-    this.desks.resetIfBoundToTask(task.deskId, task.id);
+    this.desks.resetIfBoundToTask(task.deskId, task.id, task.workspaceId);
     return { task: updated, mergeNote };
   }
 

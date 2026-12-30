@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import { StudioCanvas } from './scene/StudioCanvas.tsx';
 import { SplitCockpitView } from './components/SplitCockpitView.tsx';
 import { TopCommandBar } from './components/TopCommandBar.tsx';
+import { ProjectTabsBar } from './components/ProjectTabsBar.tsx';
 import { BottomTaskDock } from './components/BottomTaskDock.tsx';
 import { DeskControlDrawer } from './components/DeskControlDrawer.tsx';
 import { TaskAssignModal } from './components/TaskAssignModal.tsx';
@@ -14,6 +15,8 @@ export function App() {
   const initializeRealtime = useStudioStore((s) => s.initializeRealtime);
   const themeMode = useStudioStore((s) => s.themeMode);
   const viewMode = useStudioStore((s) => s.viewMode);
+  const chatFocusFull = useStudioStore((s) => s.chatFocusFull);
+  const selectedDeskId = useStudioStore((s) => s.selectedDeskId);
   const desks = useStudioStore((s) => s.desks);
   const selectDesk = useStudioStore((s) => s.selectDesk);
   const closeAssignModal = useStudioStore((s) => s.closeAssignModal);
@@ -89,14 +92,17 @@ export function App() {
       }`}
     >
       <TopCommandBar />
+      <ProjectTabsBar />
 
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         {viewMode === '3d' ? (
           <>
-            <div className="relative h-full min-w-0 flex-1 overflow-hidden">
-              <StudioCanvas />
-              <BottomTaskDock />
-            </div>
+            {!(chatFocusFull && selectedDeskId !== null) && (
+              <div className="relative h-full min-w-[250px] flex-1 overflow-hidden">
+                <StudioCanvas />
+                <BottomTaskDock />
+              </div>
+            )}
             <DeskControlDrawer />
           </>
         ) : (

@@ -26,12 +26,14 @@ import { TaskEventFeed } from './TaskEventFeed.tsx';
 
 export function DeskControlDrawer() {
   const selectedDeskId = useStudioStore((s) => s.selectedDeskId);
+  const chatFocusFull = useStudioStore((s) => s.chatFocusFull);
   const themeMode = useStudioStore((s) => s.themeMode);
   const activeWorkspace = useStudioStore((s) => s.activeWorkspace);
   const desks = useStudioStore((s) => s.desks);
   const diffByTaskId = useStudioStore((s) => s.diffByTaskId);
 
   const selectDesk = useStudioStore((s) => s.selectDesk);
+  const toggleChatFocusFull = useStudioStore((s) => s.toggleChatFocusFull);
   const toggleContextDrawer = useStudioStore((s) => s.toggleContextDrawer);
   const loadTaskDiff = useStudioStore((s) => s.loadTaskDiff);
   const interruptTask = useStudioStore((s) => s.interruptTask);
@@ -42,8 +44,22 @@ export function DeskControlDrawer() {
   const setBanner = useStudioStore((s) => s.setBanner);
 
   const [busyAction, setBusyAction] = useState(false);
-  const [panelWidth, setPanelWidth] = useState(470);
+  const [panelWidth, setPanelWidth] = useState(() => {
+    if (typeof window === 'undefined') {
+      return 860;
+    }
+    return Math.max(540, Math.min(Math.round(window.innerWidth * 0.68), window.innerWidth - 280));
+  });
   const feedEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onResize = () => {
+      const maxAllowed = Math.max(460, window.innerWidth - 250);
+      setPanelWidth((w) => Math.min(w, maxAllowed));
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   const startResizeDrag = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -51,8 +67,8 @@ export function DeskControlDrawer() {
     const startWidth = panelWidth;
     const onMove = (ev: MouseEvent) => {
       const delta = startX - ev.clientX;
-      const maxAllowed = Math.min(760, Math.floor(window.innerWidth * 0.58));
-      setPanelWidth(Math.max(360, Math.min(maxAllowed, startWidth + delta)));
+      const maxAllowed = Math.max(500, window.innerWidth - 250);
+      setPanelWidth(Math.max(440, Math.min(maxAllowed, startWidth + delta)));
     };
     const onUp = () => {
       window.removeEventListener('mousemove', onMove);
@@ -131,56 +147,64 @@ export function DeskControlDrawer() {
 
   return (
     <aside
-      style={{ width: `${panelWidth}px` }}
-      className={`relative z-20 flex h-full max-w-[60vw] shrink-0 flex-col overflow-hidden border-l shadow-xl ${
+      style={chatFocusFull ? undefined : { width: `${panelWidth}px` }}
+      className={`relative z-20 flex h-full flex-col overflow-hidden border-l shadow-xl ${
+        chatFocusFull ? 'min-w-0 flex-1' : 'max-w-[calc(100vw-250px)] shrink-0'
+      } ${
         isLight
           ? 'border-slate-300 bg-white text-slate-900'
           : 'border-slate-800 bg-slate-900 text-slate-100'
       }`}
     >
       {/* Left edge drag-to-resize handle */}
-      <div
-        role="separator"
-        aria-orientation="vertical"
-        title="Kéo sang trái/phải để thay đổi độ rộng khung chat"
-        onMouseDown={startResizeDrag}
-        className="absolute inset-y-0 left-0 z-30 w-1.5 cursor-col-resize transition-colors hover:bg-sky-500/40"
-      />
+      {!chatFocusFull && (
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          title="Kéo sang trái/phải để thay đổi độ rộng khung chat"
+          onMouseDown={startResizeDrag}
+          className="absolute inset-y-0 left-0 z-30 w-1.5 cursor-col-resize transition-colors hover:bg-sky-500/40"
+        />
+      )}
 
-      {/* Quick 3-Desk Switcher Strip */}
-      <DeskQuickSwitcher
-        desks={desks}
-        activeDeskId={desk.definition.id}
-        themeMode={themeMode}
-        onSelectDesk={selectDesk}
-      />
-
+      {/* Row 1: Compact Desk Identity + Switcher + Actions */}
       <div
-        className={`flex items-start justify-between gap-3 border-b px-4 py-2.5 ${
+        className={`flex flex-wrap items-center justify-between gap-2 border-b px-3.5 py-2 ${
           isLight ? 'border-slate-200 bg-slate-50/90' : 'border-slate-800'
         }`}
       >
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span
-              className="rounded px-1.5 py-0.5 text-[10px] font-extrabold"
-              style={{
-                backgroundColor: `${desk.definition.accentHex}1f`,
-                color: desk.definition.accentHex,
-              }}
-            >
-              {desk.definition.badgeLabel}
-            </span>
-            <span
-              className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${getPillClass(theme, themeMode)}`}
-            >
-              {theme.label}
-            </span>
-          </div>
-          <h2 className="mt-1 text-sm font-bold">{desk.definition.title}</h2>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <DeskQuickSwitcher
+            desks={desks}
+            activeDeskId={desk.definition.id}
+            themeMode={themeMode}
+            onSelectDesk={selectDesk}
+          />
+          <span className="truncate text-xs font-extrabold">{desk.definition.title}</span>
+          <span
+            className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${getPillClass(theme, themeMode)}`}
+          >
+            {theme.label}
+          </span>
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex shrink-0 items-center gap-1">
+          {!isTaskRunning && activeTask && activeTask.deskId !== 'codex-qa' && (
+            <button
+              type="button"
+              disabled={busyAction}
+              onClick={() => void runAction(() => sendToCrossReview(activeTask.id))}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-bold cursor-pointer ${
+                isLight
+                  ? 'border-amber-400 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                  : 'border-amber-500/50 bg-amber-950/40 text-amber-200'
+              }`}
+              title="Gửi kết quả & diff sang bàn Codex QA soi khớp nối"
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">QA Chéo</span>
+            </button>
+          )}
           {isAntigravity && (
             <button
               type="button"
@@ -193,14 +217,14 @@ export function DeskControlDrawer() {
               title="Mở Bộ nhớ Ngữ cảnh Chung & Khóa vùng file"
             >
               <BookOpen className="h-3.5 w-3.5" />
-              Ngữ cảnh
+              <span className="hidden sm:inline">Ngữ cảnh</span>
             </button>
           )}
           {!theme.isBusy && desk.visualState !== 'idle' && (
             <button
               type="button"
               onClick={() => void runAction(() => resetDesk(desk.definition.id))}
-              className={`rounded-lg border p-1.5 cursor-pointer ${
+              className={`rounded-lg border p-1 cursor-pointer ${
                 isLight
                   ? 'border-slate-300 bg-white text-slate-600 hover:text-sky-600'
                   : 'border-slate-700 bg-slate-800 text-slate-300 hover:text-sky-300'
@@ -212,34 +236,40 @@ export function DeskControlDrawer() {
           )}
           <button
             type="button"
-            onClick={() => setPanelWidth((w) => (w >= 580 ? 460 : 640))}
-            className={`rounded-lg p-1.5 cursor-pointer ${
-              isLight ? 'text-slate-500 hover:bg-slate-200' : 'text-slate-400 hover:bg-slate-800'
+            onClick={() => toggleChatFocusFull()}
+            className={`rounded-lg border px-2 py-1 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
+              chatFocusFull
+                ? 'border-sky-500 bg-sky-600 text-white'
+                : isLight
+                  ? 'border-slate-300 bg-white text-slate-600 hover:bg-slate-100'
+                  : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700'
             }`}
-            title={panelWidth >= 580 ? 'Thu gọn khung chat' : 'Mở rộng khung chat'}
+            title={chatFocusFull ? 'Hiện lại Văn Phòng 3D bên trái' : 'Phóng rộng khung Chat 100%'}
           >
-            {panelWidth >= 580 ? (
+            {chatFocusFull ? (
               <Minimize2 className="h-3.5 w-3.5" />
             ) : (
               <Maximize2 className="h-3.5 w-3.5" />
             )}
+            <span className="hidden md:inline">{chatFocusFull ? 'Hiện 3D' : 'Toàn màn'}</span>
           </button>
           <button
             type="button"
             onClick={() => selectDesk(null)}
-            className={`rounded-lg p-1.5 cursor-pointer ${
+            className={`rounded-lg p-1 cursor-pointer ${
               isLight ? 'text-slate-500 hover:bg-slate-200' : 'text-slate-400 hover:bg-slate-800'
             }`}
-            title="Đóng khung chat để xem toàn màn hình 3D (Esc)"
+            title="Thu khung chat để xem toàn cảnh 3D (Esc)"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
       </div>
 
+      {/* Row 2: Session Selector (min-w-0 prevents clipping "+ Phiên mới") */}
       {deskTasks.length > 0 && (
         <div
-          className={`flex items-center justify-between gap-2 border-b px-4 py-2 ${
+          className={`flex min-w-0 items-center gap-2 border-b px-3.5 py-1.5 ${
             isLight ? 'border-slate-200 bg-slate-100/70' : 'border-slate-800 bg-slate-950/50'
           }`}
         >
@@ -255,7 +285,7 @@ export function DeskControlDrawer() {
               }
               setResumeThreadId(null);
             }}
-            className={`flex-1 truncate rounded-lg border px-2.5 py-1 text-xs font-semibold focus:border-sky-500 focus:outline-none ${
+            className={`min-w-0 flex-1 truncate rounded-lg border px-2.5 py-1 text-xs font-semibold focus:border-sky-500 focus:outline-none ${
               isLight
                 ? 'border-slate-300 bg-white text-slate-900'
                 : 'border-slate-800 bg-slate-900 text-slate-200'
@@ -467,46 +497,26 @@ export function DeskControlDrawer() {
           />
         )}
 
-        {!isTaskRunning && activeTask && (
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-            {activeTask.deskId !== 'codex-qa' && (
-              <button
-                type="button"
-                disabled={busyAction}
-                onClick={() => void runAction(() => sendToCrossReview(activeTask.id))}
-                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
-                  isLight
-                    ? 'border-amber-400 bg-amber-50 text-amber-800 hover:bg-amber-100'
-                    : 'border-amber-500/50 bg-amber-950/40 text-amber-200'
-                }`}
-              >
-                <ShieldCheck className="h-3.5 w-3.5" />
-                Gửi Codex QA Soi Khớp Nối
-              </button>
-            )}
-
-            {hasActiveWorktree && (
-              <div className="flex items-center gap-2 ml-auto">
-                <button
-                  type="button"
-                  disabled={busyAction}
-                  onClick={() => void runAction(() => discardWorktree(activeTask.id))}
-                  className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100 cursor-pointer"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Hủy nhánh
-                </button>
-                <button
-                  type="button"
-                  disabled={busyAction}
-                  onClick={() => void runAction(() => mergeWorktree(activeTask.id))}
-                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1 text-[11px] font-bold text-white hover:bg-emerald-500 cursor-pointer"
-                >
-                  <GitMerge className="h-3.5 w-3.5" />
-                  Merge nhánh chính
-                </button>
-              </div>
-            )}
+        {!isTaskRunning && hasActiveWorktree && activeTask && (
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-0.5">
+            <button
+              type="button"
+              disabled={busyAction}
+              onClick={() => void runAction(() => discardWorktree(activeTask.id))}
+              className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100 cursor-pointer"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Hủy nhánh
+            </button>
+            <button
+              type="button"
+              disabled={busyAction}
+              onClick={() => void runAction(() => mergeWorktree(activeTask.id))}
+              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1 text-[11px] font-bold text-white hover:bg-emerald-500 cursor-pointer"
+            >
+              <GitMerge className="h-3.5 w-3.5" />
+              Merge nhánh chính
+            </button>
           </div>
         )}
       </div>
