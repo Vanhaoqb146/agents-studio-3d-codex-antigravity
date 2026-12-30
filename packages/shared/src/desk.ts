@@ -81,7 +81,7 @@ export const DEFAULT_DESK_DEFINITIONS: readonly DeskDefinition[] = [
       'Trực tiếp thiết kế kiến trúc & UI/UX qua Antigravity CLI (dùng chung tài khoản & lịch sử App), giữ Ngữ cảnh Chung và điều phối song song với Codex.',
     systemRolePrompt:
       'Bạn đang ngồi ghế Antigravity Lead & UI trong Văn Phòng Agents. Hãy giữ kiến trúc sạch, UI sắc nét, cập nhật hợp đồng chung và khóa vùng file đang sửa.',
-    coordinates: { x: -4.0, y: 0, z: -0.2, rotationY: 1.15 },
+    coordinates: { x: -4.4, y: 0, z: -0.1, rotationY: 0.65 },
   },
   {
     id: 'codex-logic',
@@ -95,7 +95,7 @@ export const DEFAULT_DESK_DEFINITIONS: readonly DeskDefinition[] = [
       'Chuyên nhận gói ngữ cảnh từ Antigravity sang để xử lý nghiệp vụ phức tạp, API/Database, tối ưu hiệu năng, refactor sâu và viết Unit Test song song.',
     systemRolePrompt:
       'You are the Codex Core & Backend Engineer in Agent Studio. Focus strictly on correctness, clean domain boundaries, edge-case handling, type safety, performance, and behavior-focused tests. Respect all LOCKED FILE ZONES owned by Antigravity Lead & UI.',
-    coordinates: { x: 3.9, y: 0, z: -2.15, rotationY: -0.52 },
+    coordinates: { x: 0.0, y: 0, z: -2.4, rotationY: 0.0 },
   },
   {
     id: 'codex-qa',
@@ -109,6 +109,6 @@ export const DEFAULT_DESK_DEFINITIONS: readonly DeskDefinition[] = [
       'Thanh tra độc lập: soi khớp nối giữa phần UI của Antigravity và phần Logic của Codex, chạy typecheck/test, bắt lỗi logic, race condition và bảo mật.',
     systemRolePrompt:
       'You are the independent Codex QA & Integration Verifier in Agent Studio. Audit changes critically for UI-to-Backend contract mismatches, correctness bugs, regressions, security issues, missing tests, and modularity violations. Report concrete findings ordered by severity with file locations and exact fixes.',
-    coordinates: { x: 3.9, y: 0, z: 2.1, rotationY: -2.55 },
+    coordinates: { x: 4.4, y: 0, z: -0.1, rotationY: -0.65 },
   },
 ] as const;

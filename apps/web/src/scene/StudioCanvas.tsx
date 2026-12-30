@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { OrbitControls } from '@react-three/drei';
+import { ContactShadows, OrbitControls } from '@react-three/drei';
 import { Lock, OctagonX, Plus } from 'lucide-react';
 import { Vector3 } from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
@@ -20,21 +20,22 @@ function CameraRig({
 }) {
   const { camera, size } = useThree();
   const controlsRef = useRef<OrbitControlsImpl>(null);
-  const desiredTarget = useRef(new Vector3(0, 0.55, 0));
-  const desiredCamPos = useRef(new Vector3(0, 8.8, 11.8));
+  const desiredTarget = useRef(new Vector3(0, 0.55, -0.3));
+  const desiredCamPos = useRef(new Vector3(0, 8.6, 11.4));
   const autoFraming = useRef(true);
 
   const widthBucket = Math.round(size.width / 80);
 
   useEffect(() => {
     const aspect = Math.max(0.45, size.width / Math.max(1, size.height));
-    // Ensure the full 16.2-unit-wide 3D room (all 3 desks) fits cleanly even in a compact left rail
-    const dist = Math.min(25.5, Math.max(14.5, 9.2 / (aspect * 0.364)));
-    const targetX = selectedDesk ? selectedDesk.definition.coordinates.x * 0.08 : 0;
-    const targetZ = selectedDesk ? selectedDesk.definition.coordinates.z * 0.08 : 0;
+    // Ensure all 3 desks in the V-arc fit comfortably regardless of drawer open state
+    const baseDist = Math.min(24.0, Math.max(13.6, 8.6 / (aspect * 0.375)));
+    const dist = selectedDesk ? Math.max(11.4, baseDist * 0.88) : baseDist;
+    const targetX = selectedDesk ? selectedDesk.definition.coordinates.x * 0.22 : 0;
+    const targetZ = selectedDesk ? selectedDesk.definition.coordinates.z * 0.22 - 0.15 : -0.3;
 
     desiredTarget.current.set(targetX, 0.55, targetZ);
-    desiredCamPos.current.set(targetX, 0.55 + dist * 0.598, targetZ + dist * 0.802);
+    desiredCamPos.current.set(targetX, 0.55 + dist * 0.58, targetZ + dist * 0.81);
     autoFraming.current = true;
   }, [selectedDesk, resetTick, widthBucket, size.width, size.height]);
 
@@ -93,10 +94,9 @@ function DeskAnchorProjector({
       if (!el) {
         continue;
       }
-      const { x, y, z, rotationY } = desk.definition.coordinates;
-      const worldX = x - Math.sin(rotationY) * 0.25;
-      const worldZ = z - Math.cos(rotationY) * 0.25;
-      scratch.current.set(worldX, y + 2.32, worldZ).project(camera);
+      const { x, y, z } = desk.definition.coordinates;
+      // Anchor slightly behind/above the avatar so the nameplate floats cleanly above the workstation
+      scratch.current.set(x, y + 2.52, z - 0.32).project(camera);
 
       if (scratch.current.z > 1) {
         el.style.opacity = '0';
@@ -224,7 +224,7 @@ export function StudioCanvas() {
   }
 
   const isLight = themeMode === 'daylight';
-  const bgHex = isLight ? '#e6edf5' : '#0b1220';
+  const bgHex = isLight ? '#e4ecf6' : '#09101d';
   const selectedDesk = desks.find((d) => d.definition.id === selectedDeskId) ?? null;
 
   return (
@@ -233,23 +233,23 @@ export function StudioCanvas() {
         shadows
         dpr={[1, 1.5]}
         frameloop={isPageVisible ? 'always' : 'never'}
-        camera={{ position: [0, 8.8, 11.8], fov: 40 }}
+        camera={{ position: [0, 8.6, 11.4], fov: 40 }}
         onPointerMissed={() => selectDesk(null)}
       >
         <color attach="background" args={[bgHex]} />
-        <fog attach="fog" args={[bgHex, 24, 44]} />
+        <fog attach="fog" args={[bgHex, 24, 46]} />
 
         <hemisphereLight
           args={[
             isLight ? '#ffffff' : '#94a3b8',
             isLight ? '#cbd5e1' : '#1e293b',
-            isLight ? 1.2 : 0.7,
+            isLight ? 1.25 : 0.72,
           ]}
         />
-        <ambientLight intensity={isLight ? 0.55 : 0.45} />
+        <ambientLight intensity={isLight ? 0.5 : 0.4} />
         <directionalLight
           position={[8, 14, 9]}
-          intensity={isLight ? 1.45 : 1.15}
+          intensity={isLight ? 1.5 : 1.15}
           color="#fffdf8"
           castShadow
           shadow-mapSize-width={1024}
@@ -265,7 +265,7 @@ export function StudioCanvas() {
           color="#e0f2fe"
         />
 
-        <RoomArchitecture3D themeMode={themeMode} />
+        <RoomArchitecture3D desks={desks} themeMode={themeMode} />
 
         {desks.map((desk) => (
           <ModernDesk3D
@@ -277,6 +277,15 @@ export function StudioCanvas() {
           />
         ))}
 
+        <ContactShadows
+          position={[0, 0.005, 0]}
+          opacity={isLight ? 0.28 : 0.42}
+          scale={18}
+          blur={2.1}
+          far={4}
+          frames={1}
+        />
+
         <DeskAnchorProjector desks={desks} cardRefs={cardRefs} />
         <CameraRig selectedDesk={selectedDesk} resetTick={cameraResetTick} />
       </Canvas>
@@ -287,7 +296,7 @@ export function StudioCanvas() {
           const { definition, visualState, modelConfig, lockedPaths } = desk;
           const theme = VISUAL_STATE_THEMES[visualState];
           const isSelected = selectedDeskId === (definition.id as DeskId);
-          const cardWidthClass = selectedDeskId ? 'w-48' : 'w-64';
+          const cardWidthClass = selectedDeskId ? 'w-44' : 'w-56';
 
           return (
             <div
@@ -297,14 +306,14 @@ export function StudioCanvas() {
               }}
               style={{ opacity: 0 }}
               onClick={() => selectDesk(definition.id)}
-              className={`absolute left-0 top-0 ${cardWidthClass} select-none rounded-xl border px-3 py-2 shadow-lg backdrop-blur-md transition-colors cursor-pointer will-change-transform ${
+              className={`absolute left-0 top-0 ${cardWidthClass} select-none rounded-xl border px-2.5 py-2 shadow-lg backdrop-blur-md transition-colors cursor-pointer will-change-transform ${
                 isLight
                   ? isSelected
-                    ? 'bg-white border-sky-500 ring-2 ring-sky-500/30 text-slate-900'
-                    : 'bg-white/94 border-slate-300/90 hover:border-sky-400 text-slate-900'
+                    ? 'bg-white/98 border-sky-500 ring-2 ring-sky-500/30 text-slate-900'
+                    : 'bg-white/92 border-slate-300/90 hover:border-sky-400 text-slate-900'
                   : isSelected
                     ? 'bg-slate-900/95 border-sky-400 ring-2 ring-sky-400/30 text-slate-100'
-                    : 'bg-slate-900/90 border-slate-700 hover:border-slate-500 text-slate-100'
+                    : 'bg-slate-900/88 border-slate-700 hover:border-slate-500 text-slate-100'
               }`}
             >
               <div className="flex items-center justify-between gap-1">
@@ -328,7 +337,7 @@ export function StudioCanvas() {
               </div>
 
               <div className="mt-1 flex items-center justify-between gap-1.5">
-                <span className="text-xs font-bold truncate">{definition.title}</span>
+                <span className="text-[11px] font-bold truncate">{definition.title}</span>
                 {theme.isBusy && desk.activeTaskId ? (
                   <button
                     type="button"
@@ -372,6 +381,16 @@ export function StudioCanvas() {
                   </span>
                 )}
               </div>
+
+              {/* Subtle Anchor Pin Stem pointing down to Desk */}
+              <div
+                className="pointer-events-none absolute -bottom-2.5 left-1/2 h-2.5 w-px -translate-x-1/2"
+                style={{ backgroundColor: `${definition.accentHex}99` }}
+              />
+              <div
+                className="pointer-events-none absolute -bottom-3 left-1/2 h-1.5 w-1.5 -translate-x-1/2 rounded-full"
+                style={{ backgroundColor: definition.accentHex }}
+              />
             </div>
           );
         })}
