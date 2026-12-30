@@ -1,12 +1,13 @@
 import { useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import type { Mesh } from 'three';
-import type { DeskLiveState } from '@agent-studio/shared';
+import type { DeskCoordinates3D, DeskLiveState } from '@agent-studio/shared';
 import { VISUAL_STATE_THEMES, type StudioThemeMode } from '../theme/visualTokens.ts';
 import { SpecialistAvatar3D } from './SpecialistAvatar3D.tsx';
 
 interface ModernDesk3DProps {
   readonly desk: DeskLiveState;
+  readonly coordinates?: DeskCoordinates3D;
   readonly themeMode: StudioThemeMode;
   readonly isSelected: boolean;
   readonly onSelect: () => void;
@@ -14,6 +15,7 @@ interface ModernDesk3DProps {
 
 export function ModernDesk3D({
   desk,
+  coordinates,
   themeMode,
   isSelected,
   onSelect,
@@ -23,6 +25,7 @@ export function ModernDesk3D({
   const codePulseRef = useRef<Mesh>(null);
 
   const { definition, visualState } = desk;
+  const coords = coordinates ?? definition.coordinates;
   const theme = VISUAL_STATE_THEMES[visualState];
   const rimHex = visualState === 'idle' ? definition.accentHex : theme.hex;
   const isLight = themeMode === 'daylight';
@@ -34,19 +37,12 @@ export function ModernDesk3D({
       ringRef.current.scale.set(s, s, 1);
     }
     if (codePulseRef.current) {
-      codePulseRef.current.position.y = theme.isBusy ? 0.06 * Math.sin(t * 4.5) : 0;
+      codePulseRef.current.position.y = theme.isBusy ? 0.045 * Math.sin(t * 4.5) : 0;
     }
   });
 
   return (
-    <group
-      position={[
-        definition.coordinates.x,
-        definition.coordinates.y,
-        definition.coordinates.z,
-      ]}
-      rotation={[0, definition.coordinates.rotationY, 0]}
-    >
+    <group position={[coords.x, coords.y, coords.z]} rotation={[0, coords.rotationY, 0]}>
       {/* Woven Department Zone Rug + Interactive Click Area */}
       <mesh
         rotation={[-Math.PI / 2, 0, 0]}
@@ -87,7 +83,7 @@ export function ModernDesk3D({
         </mesh>
       )}
 
-      {/* Brushed Aluminum Dual-Post Standing Desk Legs + Crossbar */}
+      {/* Brushed Aluminum Dual-Post Standing Desk Legs */}
       {[-0.86, 0.86].map((legX) => (
         <group key={legX} position={[legX, 0.36, 0]}>
           <mesh castShadow>
@@ -104,9 +100,10 @@ export function ModernDesk3D({
           </mesh>
         </group>
       ))}
-      {/* Cable Modesty Tray */}
-      <mesh position={[0, 0.58, 0.18]} castShadow>
-        <boxGeometry args={[1.66, 0.14, 0.04]} />
+
+      {/* Under-desk Cable Modesty Tray */}
+      <mesh position={[0, 0.58, 0.22]} castShadow>
+        <boxGeometry args={[1.66, 0.13, 0.04]} />
         <meshStandardMaterial color={isLight ? '#cbd5e1' : '#334155'} roughness={0.45} />
       </mesh>
 
@@ -120,7 +117,7 @@ export function ModernDesk3D({
           onSelect();
         }}
       >
-        <boxGeometry args={[2.02, 0.06, 0.96]} />
+        <boxGeometry args={[2.04, 0.06, 0.96]} />
         <meshStandardMaterial
           color={isLight ? '#d8ad7f' : '#8b6543'}
           roughness={0.46}
@@ -130,7 +127,7 @@ export function ModernDesk3D({
 
       {/* 360 Status Rim LED Strip around Desk */}
       <mesh position={[0, 0.735, 0]}>
-        <boxGeometry args={[2.045, 0.022, 0.985]} />
+        <boxGeometry args={[2.065, 0.02, 0.985]} />
         <meshStandardMaterial
           color={rimHex}
           emissive={rimHex}
@@ -138,74 +135,145 @@ export function ModernDesk3D({
         />
       </mesh>
 
-      {/* Wood Monitor Riser Shelf */}
-      <mesh position={[0, 0.805, 0.22]} castShadow receiveShadow>
-        <boxGeometry args={[1.25, 0.03, 0.24]} />
-        <meshStandardMaterial color={isLight ? '#c89d70' : '#6e4f35'} roughness={0.45} />
-      </mesh>
+      {/* Wood Monitor Riser Shelf with Support Feet */}
+      <group position={[0, 0.81, 0.23]}>
+        <mesh castShadow receiveShadow>
+          <boxGeometry args={[1.22, 0.028, 0.25]} />
+          <meshStandardMaterial color={isLight ? '#c89d70' : '#6e4f35'} roughness={0.45} />
+        </mesh>
+        {[-0.54, 0.54].map((footX) => (
+          <mesh key={footX} position={[footX, -0.028, 0]} castShadow>
+            <boxGeometry args={[0.04, 0.04, 0.22]} />
+            <meshStandardMaterial color="#334155" metalness={0.4} roughness={0.4} />
+          </mesh>
+        ))}
+      </group>
 
-      {/* Dual Sleek Studio Displays with Simulated Code/UI Bars */}
-      <group position={[0, 1.09, 0.22]}>
-        {/* Aluminum Dual Arm Stem */}
-        <mesh position={[0, -0.2, 0.06]} castShadow>
-          <cylinderGeometry args={[0.032, 0.044, 0.34, 16]} />
-          <meshStandardMaterial color="#cbd5e1" metalness={0.65} roughness={0.22} />
+      {/* Dual Sleek Studio Displays mounted firmly on a Dual VESA Monitor Arm */}
+      <group position={[0, 0.824, 0.26]}>
+        {/* Heavy Desk Clamp Base on Riser */}
+        <mesh position={[0, 0.015, 0.06]} castShadow>
+          <boxGeometry args={[0.16, 0.03, 0.14]} />
+          <meshStandardMaterial color="#475569" metalness={0.65} roughness={0.28} />
         </mesh>
 
-        {/* Left Display */}
-        <group position={[-0.4, 0.05, -0.02]} rotation={[0, 0.16, 0]}>
-          <mesh castShadow>
-            <boxGeometry args={[0.72, 0.42, 0.03]} />
-            <meshStandardMaterial color="#e2e8f0" metalness={0.4} roughness={0.28} />
+        {/* Central Aluminum Vertical Pole */}
+        <mesh position={[0, 0.18, 0.06]} castShadow>
+          <cylinderGeometry args={[0.026, 0.03, 0.34, 16]} />
+          <meshStandardMaterial color="#94a3b8" metalness={0.7} roughness={0.22} />
+        </mesh>
+
+        {/* Articulated Horizontal Dual VESA Arms connecting Pole -> Both Monitors */}
+        <mesh position={[-0.2, 0.31, 0.03]} rotation={[0, -0.14, 0]} castShadow>
+          <boxGeometry args={[0.42, 0.032, 0.032]} />
+          <meshStandardMaterial color="#64748b" metalness={0.65} roughness={0.28} />
+        </mesh>
+        <mesh position={[0.2, 0.31, 0.03]} rotation={[0, 0.14, 0]} castShadow>
+          <boxGeometry args={[0.42, 0.032, 0.032]} />
+          <meshStandardMaterial color="#64748b" metalness={0.65} roughness={0.28} />
+        </mesh>
+
+        {/* Left Display (Mounted solidly onto Left VESA Plate) */}
+        <group position={[-0.39, 0.31, -0.025]} rotation={[0, 0.16, 0]}>
+          <mesh position={[0, 0, 0.02]}>
+            <boxGeometry args={[0.12, 0.12, 0.022]} />
+            <meshStandardMaterial color="#475569" metalness={0.6} roughness={0.3} />
           </mesh>
-          <mesh position={[0, 0, -0.017]}>
-            <planeGeometry args={[0.67, 0.37]} />
+          <mesh castShadow>
+            <boxGeometry args={[0.7, 0.41, 0.026]} />
+            <meshStandardMaterial color="#cbd5e1" metalness={0.5} roughness={0.26} />
+          </mesh>
+          <mesh position={[0, 0, -0.014]}>
+            <planeGeometry args={[0.68, 0.39]} />
+            <meshStandardMaterial color="#0b1120" roughness={0.35} />
+          </mesh>
+          <mesh position={[0, 0, -0.016]}>
+            <planeGeometry args={[0.64, 0.35]} />
             <meshStandardMaterial
               color="#0f172a"
               emissive={rimHex}
-              emissiveIntensity={theme.isBusy ? 0.52 : 0.22}
+              emissiveIntensity={theme.isBusy ? 0.45 : 0.2}
             />
           </mesh>
-          {/* Glowing UI/Code Lines on Left Monitor (facing avatar) */}
-          <group position={[0, 0, -0.02]} ref={codePulseRef}>
-            {[-0.1, -0.02, 0.06, 0.12].map((lineY, i) => (
-              <mesh key={i} position={[i % 2 === 0 ? -0.06 : 0.03, lineY, 0]}>
-                <planeGeometry args={[0.42 - i * 0.04, 0.028]} />
+          <mesh position={[0, 0.145, -0.018]}>
+            <planeGeometry args={[0.62, 0.032]} />
+            <meshStandardMaterial
+              color="#1e293b"
+              emissive={rimHex}
+              emissiveIntensity={0.35}
+            />
+          </mesh>
+          <group position={[0, -0.02, -0.019]} ref={codePulseRef}>
+            {[-0.09, -0.02, 0.05, 0.11].map((lineY, i) => (
+              <mesh key={i} position={[i % 2 === 0 ? -0.07 : 0.02, lineY, 0]}>
+                <planeGeometry args={[0.42 - i * 0.04, 0.024]} />
                 <meshStandardMaterial
                   color="#f8fafc"
                   emissive={rimHex}
-                  emissiveIntensity={theme.isBusy ? 1.2 : 0.45}
+                  emissiveIntensity={theme.isBusy ? 1.15 : 0.45}
                 />
               </mesh>
             ))}
           </group>
         </group>
 
-        {/* Right Display */}
-        <group position={[0.4, 0.05, -0.02]} rotation={[0, -0.16, 0]}>
-          <mesh castShadow>
-            <boxGeometry args={[0.72, 0.42, 0.03]} />
-            <meshStandardMaterial color="#e2e8f0" metalness={0.4} roughness={0.28} />
+        {/* Right Display (Mounted solidly onto Right VESA Plate) */}
+        <group position={[0.39, 0.31, -0.025]} rotation={[0, -0.16, 0]}>
+          <mesh position={[0, 0, 0.02]}>
+            <boxGeometry args={[0.12, 0.12, 0.022]} />
+            <meshStandardMaterial color="#475569" metalness={0.6} roughness={0.3} />
           </mesh>
-          <mesh position={[0, 0, -0.017]}>
-            <planeGeometry args={[0.67, 0.37]} />
+          <mesh castShadow>
+            <boxGeometry args={[0.7, 0.41, 0.026]} />
+            <meshStandardMaterial color="#cbd5e1" metalness={0.5} roughness={0.26} />
+          </mesh>
+          <mesh position={[0, 0, -0.014]}>
+            <planeGeometry args={[0.68, 0.39]} />
+            <meshStandardMaterial color="#0b1120" roughness={0.35} />
+          </mesh>
+          <mesh position={[0, 0, -0.016]}>
+            <planeGeometry args={[0.64, 0.35]} />
             <meshStandardMaterial
               color="#0f172a"
               emissive={definition.accentHex}
-              emissiveIntensity={theme.isBusy ? 0.45 : 0.2}
+              emissiveIntensity={theme.isBusy ? 0.4 : 0.18}
+            />
+          </mesh>
+          <mesh position={[-0.14, 0.02, -0.018]}>
+            <planeGeometry args={[0.24, 0.24]} />
+            <meshStandardMaterial
+              color="#1e293b"
+              emissive={definition.accentHex}
+              emissiveIntensity={theme.isBusy ? 0.65 : 0.28}
+            />
+          </mesh>
+          <mesh position={[0.15, 0.07, -0.018]}>
+            <planeGeometry args={[0.24, 0.11]} />
+            <meshStandardMaterial
+              color="#f8fafc"
+              emissive={definition.accentHex}
+              emissiveIntensity={0.35}
+            />
+          </mesh>
+          <mesh position={[0.15, -0.06, -0.018]}>
+            <planeGeometry args={[0.24, 0.11]} />
+            <meshStandardMaterial
+              color="#334155"
+              emissive={rimHex}
+              emissiveIntensity={0.35}
             />
           </mesh>
         </group>
       </group>
 
-      {/* Compact AI Workstation Cube on Right Corner */}
-      <group position={[0.8, 0.835, 0.22]}>
+      {/* Compact AI Workstation Cube on Back-Right Corner */}
+      <group position={[0.82, 0.83, 0.26]}>
         <mesh castShadow>
-          <boxGeometry args={[0.19, 0.14, 0.19]} />
+          <boxGeometry args={[0.18, 0.13, 0.18]} />
           <meshStandardMaterial color="#cbd5e1" metalness={0.65} roughness={0.22} />
         </mesh>
-        <mesh position={[0, -0.04, -0.097]}>
-          <planeGeometry args={[0.12, 0.015]} />
+        <mesh position={[0, -0.035, -0.092]}>
+          <planeGeometry args={[0.11, 0.014]} />
           <meshStandardMaterial
             color={rimHex}
             emissive={rimHex}
@@ -214,18 +282,18 @@ export function ModernDesk3D({
         </mesh>
       </group>
 
-      {/* Architectural Mini Desk Lamp on Left Corner */}
-      <group position={[-0.82, 0.77, 0.22]}>
-        <mesh position={[0, 0.015, 0]} castShadow>
-          <cylinderGeometry args={[0.075, 0.08, 0.03, 16]} />
+      {/* Architectural Mini Desk Lamp neatly clear of Left Monitor */}
+      <group position={[-0.86, 0.768, 0.1]}>
+        <mesh position={[0, 0.014, 0]} castShadow>
+          <cylinderGeometry args={[0.068, 0.074, 0.028, 16]} />
           <meshStandardMaterial color="#334155" metalness={0.5} roughness={0.3} />
         </mesh>
-        <mesh position={[0, 0.18, 0]} rotation={[0.18, 0, -0.2]} castShadow>
-          <cylinderGeometry args={[0.012, 0.014, 0.34, 10]} />
+        <mesh position={[0.01, 0.16, 0]} rotation={[0.12, 0, -0.18]} castShadow>
+          <cylinderGeometry args={[0.011, 0.013, 0.3, 10]} />
           <meshStandardMaterial color="#64748b" metalness={0.6} roughness={0.28} />
         </mesh>
-        <mesh position={[0.06, 0.33, -0.05]} rotation={[0.3, 0, -0.4]}>
-          <cylinderGeometry args={[0.045, 0.065, 0.07, 14]} />
+        <mesh position={[0.055, 0.295, -0.035]} rotation={[0.35, 0, -0.45]}>
+          <cylinderGeometry args={[0.04, 0.058, 0.062, 14]} />
           <meshStandardMaterial
             color="#fef3c7"
             emissive="#fbbf24"
@@ -235,20 +303,20 @@ export function ModernDesk3D({
       </group>
 
       {/* Desk Mat + Mechanical Keyboard + Wireless Mouse + Ceramic Coffee Mug */}
-      <mesh position={[-0.02, 0.768, -0.16]}>
-        <boxGeometry args={[0.84, 0.006, 0.34]} />
+      <mesh position={[-0.02, 0.768, -0.18]}>
+        <boxGeometry args={[0.84, 0.006, 0.32]} />
         <meshStandardMaterial color="#334155" roughness={0.85} />
       </mesh>
-      <mesh position={[-0.1, 0.778, -0.16]}>
+      <mesh position={[-0.08, 0.778, -0.18]}>
         <boxGeometry args={[0.42, 0.016, 0.14]} />
         <meshStandardMaterial color="#f8fafc" roughness={0.28} />
       </mesh>
-      <mesh position={[0.24, 0.778, -0.16]} castShadow>
-        <capsuleGeometry args={[0.028, 0.036, 8, 12]} />
+      <mesh position={[0.24, 0.778, -0.18]} castShadow>
+        <capsuleGeometry args={[0.026, 0.034, 8, 12]} />
         <meshStandardMaterial color="#e2e8f0" roughness={0.3} />
       </mesh>
-      <mesh position={[0.68, 0.815, -0.14]} castShadow>
-        <cylinderGeometry args={[0.046, 0.04, 0.1, 18]} />
+      <mesh position={[0.68, 0.815, -0.16]} castShadow>
+        <cylinderGeometry args={[0.045, 0.039, 0.095, 18]} />
         <meshStandardMaterial color="#ffffff" roughness={0.22} />
       </mesh>
 

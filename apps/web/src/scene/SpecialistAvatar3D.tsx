@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
-import type { Group, Mesh } from 'three';
+import type { Group } from 'three';
 import type { DeskId, DeskVisualState } from '@agent-studio/shared';
 
 interface SpecialistAvatar3DProps {
@@ -10,7 +10,7 @@ interface SpecialistAvatar3DProps {
   readonly visualState: DeskVisualState;
 }
 
-const CHAIR_SPOKE_ANGLES = [0, 1.256, 2.513, 3.769, 5.026];
+const FIVE_STAR_ANGLES = [0, 1, 2, 3, 4].map((i) => (i * Math.PI * 2) / 5);
 
 export function SpecialistAvatar3D({
   deskId,
@@ -20,8 +20,8 @@ export function SpecialistAvatar3D({
 }: SpecialistAvatar3DProps) {
   const bodyGroupRef = useRef<Group>(null);
   const headGroupRef = useRef<Group>(null);
-  const leftHandRef = useRef<Mesh>(null);
-  const rightHandRef = useRef<Mesh>(null);
+  const leftForearmRef = useRef<Group>(null);
+  const rightForearmRef = useRef<Group>(null);
   const haloRef = useRef<Group>(null);
 
   const isTyping = visualState === 'editing' || visualState === 'running_cmd';
@@ -37,28 +37,28 @@ export function SpecialistAvatar3D({
     const t = clock.getElapsedTime();
 
     if (bodyGroupRef.current) {
-      const leanForward = isTyping ? 0.14 : isScanning ? 0.06 : 0;
-      bodyGroupRef.current.rotation.x = leanForward + Math.sin(t * 1.8) * 0.015;
-      bodyGroupRef.current.position.y = 0.56 + Math.sin(t * 2.1) * 0.012;
+      const leanForward = isTyping ? 0.1 : isScanning ? 0.05 : 0.02;
+      bodyGroupRef.current.rotation.x = leanForward + Math.sin(t * 1.8) * 0.012;
+      bodyGroupRef.current.position.y = 0.56 + Math.sin(t * 2.0) * 0.008;
     }
 
     if (headGroupRef.current) {
       if (isScanning) {
-        headGroupRef.current.rotation.y = Math.sin(t * 2.2) * 0.24;
+        headGroupRef.current.rotation.y = Math.sin(t * 2.2) * 0.22;
       } else if (isTyping) {
-        headGroupRef.current.rotation.y = Math.sin(t * 4.2) * 0.08;
+        headGroupRef.current.rotation.y = Math.sin(t * 4.0) * 0.07;
       } else {
         headGroupRef.current.rotation.y = Math.sin(t * 0.9) * 0.05;
       }
     }
 
-    if (leftHandRef.current && rightHandRef.current) {
+    if (leftForearmRef.current && rightForearmRef.current) {
       if (isTyping) {
-        leftHandRef.current.position.y = 0.78 + Math.abs(Math.sin(t * 15)) * 0.036;
-        rightHandRef.current.position.y = 0.78 + Math.abs(Math.cos(t * 15)) * 0.036;
+        leftForearmRef.current.rotation.x = -0.05 + Math.sin(t * 15) * 0.09;
+        rightForearmRef.current.rotation.x = -0.05 + Math.cos(t * 15) * 0.09;
       } else {
-        leftHandRef.current.position.y = 0.77;
-        rightHandRef.current.position.y = 0.77;
+        leftForearmRef.current.rotation.x = 0;
+        rightForearmRef.current.rotation.x = 0;
       }
     }
 
@@ -70,67 +70,104 @@ export function SpecialistAvatar3D({
   });
 
   return (
-    <group position={[0, 0, -0.64]}>
-      {/* Modern Ergonomic Mesh Office Chair with 5-Star Base & Armrests */}
-      <group>
-        {CHAIR_SPOKE_ANGLES.map((ang) => (
-          <mesh key={ang} position={[0, 0.035, -0.06]} rotation={[0, ang, 0]} castShadow>
-            <boxGeometry args={[0.04, 0.03, 0.54]} />
-            <meshStandardMaterial color="#94a3b8" metalness={0.55} roughness={0.3} />
-          </mesh>
+    <group position={[0, 0, -0.54]}>
+      {/* Modern Ergonomic Office Chair with True 5-Star Caster Base */}
+      <group position={[0, 0, -0.06]}>
+        {/* Central Gas-Lift Hub Collar */}
+        <mesh position={[0, 0.075, 0]} castShadow>
+          <cylinderGeometry args={[0.055, 0.065, 0.06, 18]} />
+          <meshStandardMaterial color="#64748b" metalness={0.6} roughness={0.28} />
+        </mesh>
+
+        {/* Exactly 5 Outward-Radiating Star Legs + 5 Caster Wheels */}
+        {FIVE_STAR_ANGLES.map((ang) => (
+          <group key={ang} rotation={[0, ang, 0]}>
+            <mesh position={[0, 0.06, 0.145]} rotation={[0.1, 0, 0]} castShadow>
+              <boxGeometry args={[0.04, 0.028, 0.27]} />
+              <meshStandardMaterial color="#94a3b8" metalness={0.58} roughness={0.28} />
+            </mesh>
+            <mesh position={[0, 0.036, 0.265]}>
+              <cylinderGeometry args={[0.012, 0.012, 0.03, 10]} />
+              <meshStandardMaterial color="#475569" metalness={0.5} roughness={0.35} />
+            </mesh>
+            <mesh position={[0, 0.022, 0.265]} rotation={[0, 0, Math.PI / 2]} castShadow>
+              <cylinderGeometry args={[0.022, 0.022, 0.028, 12]} />
+              <meshStandardMaterial color="#1e293b" roughness={0.75} />
+            </mesh>
+          </group>
         ))}
-        <mesh position={[0, 0.25, -0.06]} castShadow>
-          <cylinderGeometry args={[0.042, 0.052, 0.42, 16]} />
-          <meshStandardMaterial color="#cbd5e1" metalness={0.55} roughness={0.28} />
+
+        {/* Chrome Gas-Lift Piston */}
+        <mesh position={[0, 0.265, 0]} castShadow>
+          <cylinderGeometry args={[0.034, 0.04, 0.36, 16]} />
+          <meshStandardMaterial color="#cbd5e1" metalness={0.7} roughness={0.2} />
         </mesh>
-        <mesh position={[0, 0.48, -0.05]} castShadow>
-          <boxGeometry args={[0.52, 0.085, 0.48]} />
-          <meshStandardMaterial color="#334155" roughness={0.6} />
+
+        {/* Seat Pan & Cushion */}
+        <mesh position={[0, 0.465, 0.01]} castShadow receiveShadow>
+          <boxGeometry args={[0.5, 0.075, 0.46]} />
+          <meshStandardMaterial color="#334155" roughness={0.62} />
         </mesh>
-        {/* Armrests */}
-        {[-0.27, 0.27].map((armX) => (
-          <group key={armX} position={[armX, 0.62, -0.02]}>
-            <mesh position={[0, -0.08, 0]} castShadow>
-              <boxGeometry args={[0.04, 0.16, 0.05]} />
+
+        {/* Ergonomic T-Armrests */}
+        {[-0.265, 0.265].map((armX) => (
+          <group key={armX} position={[armX, 0.61, 0.04]}>
+            <mesh position={[0, -0.08, -0.02]} castShadow>
+              <boxGeometry args={[0.035, 0.16, 0.045]} />
               <meshStandardMaterial color="#94a3b8" metalness={0.45} roughness={0.35} />
             </mesh>
-            <mesh position={[0, 0.02, 0.04]} castShadow>
-              <boxGeometry args={[0.06, 0.03, 0.26]} />
+            <mesh position={[0, 0.015, 0.03]} castShadow>
+              <boxGeometry args={[0.058, 0.026, 0.24]} />
               <meshStandardMaterial color="#1e293b" roughness={0.5} />
             </mesh>
           </group>
         ))}
-        <mesh position={[0, 0.9, -0.27]} rotation={[-0.08, 0, 0]} castShadow>
-          <boxGeometry args={[0.48, 0.76, 0.065]} />
+
+        {/* Contoured Mesh Backrest + Frame + Headrest */}
+        <mesh position={[0, 0.87, -0.21]} rotation={[-0.08, 0, 0]} castShadow>
+          <boxGeometry args={[0.46, 0.72, 0.055]} />
           <meshStandardMaterial color="#475569" roughness={0.5} />
         </mesh>
-        {/* White Chair Frame Trim + Headrest */}
-        <mesh position={[0, 0.9, -0.31]} rotation={[-0.08, 0, 0]}>
-          <boxGeometry args={[0.51, 0.79, 0.02]} />
+        <mesh position={[0, 0.87, -0.245]} rotation={[-0.08, 0, 0]}>
+          <boxGeometry args={[0.49, 0.75, 0.02]} />
           <meshStandardMaterial color="#e2e8f0" roughness={0.35} />
         </mesh>
-        <mesh position={[0, 1.35, -0.29]} rotation={[-0.1, 0, 0]} castShadow>
-          <boxGeometry args={[0.28, 0.12, 0.05]} />
+        <mesh position={[0, 1.31, -0.23]} rotation={[-0.1, 0, 0]} castShadow>
+          <boxGeometry args={[0.26, 0.11, 0.045]} />
           <meshStandardMaterial color="#334155" roughness={0.55} />
         </mesh>
       </group>
 
-      {/* Specialist Torso in Signature Jacket Color */}
-      <group ref={bodyGroupRef} position={[0, 0.56, -0.03]}>
+      {/* Seated Legs / Knees under Desk */}
+      {[-0.095, 0.095].map((legX) => (
+        <group key={legX} position={[legX, 0.49, 0.08]}>
+          <mesh position={[0, 0, 0.1]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+            <capsuleGeometry args={[0.062, 0.18, 8, 12]} />
+            <meshStandardMaterial color="#1e293b" roughness={0.65} />
+          </mesh>
+          <mesh position={[0, -0.2, 0.22]} castShadow>
+            <capsuleGeometry args={[0.052, 0.24, 8, 12]} />
+            <meshStandardMaterial color="#1e293b" roughness={0.65} />
+          </mesh>
+        </group>
+      ))}
+
+      {/* Specialist Torso + Articulated Arms & Hands */}
+      <group ref={bodyGroupRef} position={[0, 0.56, -0.02]}>
         <mesh position={[0, 0.25, 0]} castShadow>
-          <capsuleGeometry args={[0.185, 0.28, 12, 20]} />
+          <capsuleGeometry args={[0.175, 0.26, 12, 20]} />
           <meshStandardMaterial color={accentHex} roughness={0.42} metalness={0.08} />
         </mesh>
 
         {/* Crisp White Inner Shirt Lapel */}
-        <mesh position={[0, 0.34, 0.15]}>
-          <boxGeometry args={[0.11, 0.18, 0.06]} />
+        <mesh position={[0, 0.34, 0.145]}>
+          <boxGeometry args={[0.105, 0.17, 0.05]} />
           <meshStandardMaterial color="#f8fafc" roughness={0.3} />
         </mesh>
 
-        {/* Subtle Desk-Specific Shoulder Badge Accent */}
-        <mesh position={[0.16, 0.36, 0.06]}>
-          <boxGeometry args={[0.04, 0.08, 0.08]} />
+        {/* Subtle Desk-Specific Shoulder Accent */}
+        <mesh position={[0.15, 0.36, 0.05]}>
+          <boxGeometry args={[0.038, 0.075, 0.075]} />
           <meshStandardMaterial
             color={stateHex}
             emissive={stateHex}
@@ -138,23 +175,81 @@ export function SpecialistAvatar3D({
           />
         </mesh>
 
-        {/* Head + Neat Hair Cap + Glowing Smart Visor */}
-        <group ref={headGroupRef} position={[0, 0.61, 0.02]}>
+        {/* LEFT ARTICULATED ARM (Shoulder -> Upper Arm -> Elbow -> Forearm -> Hand on Keyboard) */}
+        <group position={[-0.195, 0.38, 0.01]}>
           <mesh castShadow>
-            <sphereGeometry args={[0.168, 24, 24]} />
+            <sphereGeometry args={[0.062, 14, 14]} />
+            <meshStandardMaterial color={accentHex} roughness={0.42} />
+          </mesh>
+          <mesh position={[-0.02, -0.095, 0.065]} rotation={[-0.6, 0, -0.18]} castShadow>
+            <capsuleGeometry args={[0.046, 0.14, 8, 12]} />
+            <meshStandardMaterial color={accentHex} roughness={0.42} />
+          </mesh>
+          <group ref={leftForearmRef} position={[-0.035, -0.17, 0.135]}>
+            <mesh castShadow>
+              <sphereGeometry args={[0.045, 12, 12]} />
+              <meshStandardMaterial color={accentHex} roughness={0.42} />
+            </mesh>
+            <mesh position={[0.048, 0.02, 0.115]} rotation={[1.42, 0, -0.4]} castShadow>
+              <capsuleGeometry args={[0.04, 0.15, 8, 12]} />
+              <meshStandardMaterial color={accentHex} roughness={0.42} />
+            </mesh>
+            <mesh position={[0.088, 0.035, 0.2]} rotation={[1.42, 0, -0.4]}>
+              <cylinderGeometry args={[0.041, 0.041, 0.022, 12]} />
+              <meshStandardMaterial color="#f8fafc" roughness={0.3} />
+            </mesh>
+            <mesh position={[0.105, 0.04, 0.235]} scale={[1.05, 0.68, 1.25]} castShadow>
+              <sphereGeometry args={[0.042, 14, 14]} />
+              <meshStandardMaterial color="#fde6d2" roughness={0.42} />
+            </mesh>
+          </group>
+        </group>
+
+        {/* RIGHT ARTICULATED ARM (Shoulder -> Upper Arm -> Elbow -> Forearm -> Hand on Keyboard/Mouse) */}
+        <group position={[0.195, 0.38, 0.01]}>
+          <mesh castShadow>
+            <sphereGeometry args={[0.062, 14, 14]} />
+            <meshStandardMaterial color={accentHex} roughness={0.42} />
+          </mesh>
+          <mesh position={[0.02, -0.095, 0.065]} rotation={[-0.6, 0, 0.18]} castShadow>
+            <capsuleGeometry args={[0.046, 0.14, 8, 12]} />
+            <meshStandardMaterial color={accentHex} roughness={0.42} />
+          </mesh>
+          <group ref={rightForearmRef} position={[0.035, -0.17, 0.135]}>
+            <mesh castShadow>
+              <sphereGeometry args={[0.045, 12, 12]} />
+              <meshStandardMaterial color={accentHex} roughness={0.42} />
+            </mesh>
+            <mesh position={[-0.035, 0.02, 0.115]} rotation={[1.42, 0, 0.28]} castShadow>
+              <capsuleGeometry args={[0.04, 0.15, 8, 12]} />
+              <meshStandardMaterial color={accentHex} roughness={0.42} />
+            </mesh>
+            <mesh position={[-0.062, 0.035, 0.2]} rotation={[1.42, 0, 0.28]}>
+              <cylinderGeometry args={[0.041, 0.041, 0.022, 12]} />
+              <meshStandardMaterial color="#f8fafc" roughness={0.3} />
+            </mesh>
+            <mesh position={[-0.075, 0.04, 0.235]} scale={[1.05, 0.68, 1.25]} castShadow>
+              <sphereGeometry args={[0.042, 14, 14]} />
+              <meshStandardMaterial color="#fde6d2" roughness={0.42} />
+            </mesh>
+          </group>
+        </group>
+
+        {/* Head + Neat Hair Cap + Glowing Smart Visor */}
+        <group ref={headGroupRef} position={[0, 0.6, 0.02]}>
+          <mesh castShadow>
+            <sphereGeometry args={[0.165, 24, 24]} />
             <meshStandardMaterial color="#fde6d2" roughness={0.45} />
           </mesh>
-          {/* Modern Stylized Hair Cap */}
           <mesh position={[0, 0.05, -0.02]} rotation={[-0.2, 0, 0]} castShadow>
-            <sphereGeometry args={[0.172, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.58]} />
+            <sphereGeometry args={[0.169, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.58]} />
             <meshStandardMaterial
               color={deskId === 'codex-qa' ? '#334155' : '#1e293b'}
               roughness={0.65}
             />
           </mesh>
-          {/* Smart AR Glasses / Status Visor */}
-          <mesh position={[0, 0.01, 0.138]}>
-            <boxGeometry args={[0.23, 0.066, 0.06]} />
+          <mesh position={[0, 0.01, 0.136]}>
+            <boxGeometry args={[0.225, 0.064, 0.058]} />
             <meshStandardMaterial
               color={stateHex}
               emissive={stateHex}
@@ -162,25 +257,14 @@ export function SpecialistAvatar3D({
               roughness={0.2}
             />
           </mesh>
-          {/* Headset Mic Boom for Lead & QA */}
           {deskId !== 'codex-logic' && (
-            <mesh position={[-0.17, -0.01, 0.04]} rotation={[0.4, 0, 0]}>
-              <boxGeometry args={[0.02, 0.025, 0.13]} />
+            <mesh position={[-0.165, -0.01, 0.04]} rotation={[0.4, 0, 0]}>
+              <boxGeometry args={[0.02, 0.024, 0.125]} />
               <meshStandardMaterial color="#0f172a" roughness={0.35} />
             </mesh>
           )}
         </group>
       </group>
-
-      {/* Stylized Hands over Keyboard & Mouse */}
-      <mesh ref={leftHandRef} position={[-0.15, 0.77, 0.42]} castShadow>
-        <sphereGeometry args={[0.048, 16, 16]} />
-        <meshStandardMaterial color="#fde6d2" roughness={0.4} />
-      </mesh>
-      <mesh ref={rightHandRef} position={[0.16, 0.77, 0.42]} castShadow>
-        <sphereGeometry args={[0.048, 16, 16]} />
-        <meshStandardMaterial color="#fde6d2" roughness={0.4} />
-      </mesh>
 
       {/* Active Floating Status Halo & Core Diamond */}
       {showBeacon && (

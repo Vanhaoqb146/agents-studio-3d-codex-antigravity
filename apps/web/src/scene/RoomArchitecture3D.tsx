@@ -1,11 +1,165 @@
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
+import { CanvasTexture, SRGBColorSpace, Vector3 } from 'three';
 import type { Group, Mesh } from 'three';
-import { Vector3 } from 'three';
-import type { DeskLiveState } from '@agent-studio/shared';
+import type { DeskCoordinates3D, DeskId, DeskLiveState } from '@agent-studio/shared';
 import { VISUAL_STATE_THEMES, type StudioThemeMode } from '../theme/visualTokens.ts';
 
-const HUB_CENTER: readonly [number, number, number] = [0, 0.02, 1.15];
+const HUB_CENTER: readonly [number, number, number] = [0, 0.02, -0.2];
+
+function createStudioSignTexture(isLight: boolean, anyBusy: boolean): CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1280;
+  canvas.height = 440;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    // Rich Architectural Deep Obsidian-Navy Gradient Backdrop
+    const bgGrad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+    if (isLight) {
+      bgGrad.addColorStop(0, '#0b1528');
+      bgGrad.addColorStop(0.5, '#112240');
+      bgGrad.addColorStop(1, '#0b1528');
+    } else {
+      bgGrad.addColorStop(0, '#050b16');
+      bgGrad.addColorStop(0.5, '#0c1b33');
+      bgGrad.addColorStop(1, '#050b16');
+    }
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Subtle radial spotlight behind center brand lettering
+    const glow = ctx.createRadialGradient(
+      canvas.width / 2,
+      canvas.height * 0.56,
+      40,
+      canvas.width / 2,
+      canvas.height * 0.56,
+      540,
+    );
+    glow.addColorStop(0, anyBusy ? 'rgba(14, 165, 233, 0.34)' : 'rgba(56, 189, 248, 0.22)');
+    glow.addColorStop(1, 'rgba(14, 165, 233, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Architectural crisp inner border line
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.42)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(24, 24, canvas.width - 48, canvas.height - 48);
+
+    // Corner precision ticks
+    const tick = 26;
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 6;
+    const corners: [number, number, number, number][] = [
+      [24, 24, 1, 1],
+      [canvas.width - 24, 24, -1, 1],
+      [24, canvas.height - 24, 1, -1],
+      [canvas.width - 24, canvas.height - 24, -1, -1],
+    ];
+    for (const [cx, cy, sx, sy] of corners) {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy + sy * tick);
+      ctx.lineTo(cx, cy);
+      ctx.lineTo(cx + sx * tick, cy);
+      ctx.stroke();
+    }
+
+    // Line 1: VĂN PHÒNG
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '800 72px "Segoe UI", "Inter", system-ui, sans-serif';
+    ctx.fillStyle = '#e2e8f0';
+    ctx.shadowColor = 'rgba(56, 189, 248, 0.45)';
+    ctx.shadowBlur = 14;
+    ctx.fillText('VĂN PHÒNG', canvas.width / 2, 134);
+
+    // Sleek Glowing Divider Bar between lines
+    const barGrad = ctx.createLinearGradient(340, 0, canvas.width - 340, 0);
+    barGrad.addColorStop(0, 'rgba(56, 189, 248, 0)');
+    barGrad.addColorStop(0.25, '#38bdf8');
+    barGrad.addColorStop(0.5, '#34d399');
+    barGrad.addColorStop(0.75, '#38bdf8');
+    barGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = barGrad;
+    ctx.fillRect(340, 198, canvas.width - 680, 5);
+
+    // Line 2: LÉP CODE AI (Hero Headline with Luminous Gradient)
+    ctx.font = '900 132px "Segoe UI", "Inter", system-ui, sans-serif';
+    const textGrad = ctx.createLinearGradient(260, 240, canvas.width - 260, 340);
+    textGrad.addColorStop(0, '#7dd3fc');
+    textGrad.addColorStop(0.45, '#ffffff');
+    textGrad.addColorStop(0.85, '#38bdf8');
+    textGrad.addColorStop(1, '#34d399');
+    ctx.fillStyle = textGrad;
+    ctx.shadowColor = 'rgba(56, 189, 248, 0.85)';
+    ctx.shadowBlur = 24;
+    ctx.fillText('LÉP CODE AI', canvas.width / 2, 304);
+    ctx.shadowBlur = 0;
+  }
+
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  texture.anisotropy = 8;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function StudioBrandSignboard3D({
+  isLight,
+  anyBusy,
+  woodFrameColor,
+}: {
+  readonly isLight: boolean;
+  readonly anyBusy: boolean;
+  readonly woodFrameColor: string;
+}) {
+  const texture = useMemo(() => createStudioSignTexture(isLight, anyBusy), [isLight, anyBusy]);
+
+  useEffect(() => () => texture.dispose(), [texture]);
+
+  return (
+    <group position={[0, 0.25, 0.16]}>
+      {/* Rear Ambient Halo Light Plate */}
+      <mesh position={[0, 0, -0.025]}>
+        <planeGeometry args={[5.85, 2.12]} />
+        <meshStandardMaterial
+          color="#38bdf8"
+          emissive="#0284c7"
+          emissiveIntensity={anyBusy ? 1.15 : isLight ? 0.55 : 0.95}
+          transparent
+          opacity={isLight ? 0.45 : 0.65}
+        />
+      </mesh>
+
+      {/* Beveled Outer Warm Champagne/Oak Frame */}
+      <mesh castShadow receiveShadow>
+        <boxGeometry args={[5.62, 1.96, 0.1]} />
+        <meshStandardMaterial color={woodFrameColor} roughness={0.42} metalness={0.18} />
+      </mesh>
+
+      {/* Inner Brushed Slate Trim */}
+      <mesh position={[0, 0, 0.02]}>
+        <boxGeometry args={[5.44, 1.8, 0.08]} />
+        <meshStandardMaterial color="#0f172a" roughness={0.28} metalness={0.35} />
+      </mesh>
+
+      {/* High-DPI Illuminated Brand Sign Face */}
+      <mesh position={[0, 0, 0.065]}>
+        <planeGeometry args={[5.34, 1.72]} />
+        <meshStandardMaterial
+          map={texture}
+          emissiveMap={texture}
+          emissive="#ffffff"
+          emissiveIntensity={isLight ? 0.42 : 0.72}
+          roughness={0.22}
+          metalness={0.08}
+        />
+      </mesh>
+    </group>
+  );
+}
 
 function IndoorPlant3D({
   position,
@@ -16,7 +170,6 @@ function IndoorPlant3D({
 }) {
   return (
     <group position={position} scale={scale}>
-      {/* Sleek Fluted Ceramic Planter */}
       <mesh position={[0, 0.25, 0]} castShadow receiveShadow>
         <cylinderGeometry args={[0.25, 0.19, 0.5, 24]} />
         <meshStandardMaterial color="#f8fafc" roughness={0.3} />
@@ -25,7 +178,6 @@ function IndoorPlant3D({
         <cylinderGeometry args={[0.23, 0.23, 0.03, 24]} />
         <meshStandardMaterial color="#5c4033" roughness={0.9} />
       </mesh>
-      {/* Multi-Stem Trunks */}
       <mesh position={[-0.03, 0.74, 0.02]} rotation={[0.08, 0, 0.1]} castShadow>
         <cylinderGeometry args={[0.028, 0.042, 0.56, 10]} />
         <meshStandardMaterial color="#785038" roughness={0.8} />
@@ -34,7 +186,6 @@ function IndoorPlant3D({
         <cylinderGeometry args={[0.022, 0.034, 0.46, 10]} />
         <meshStandardMaterial color="#6b442d" roughness={0.8} />
       </mesh>
-      {/* Lush Rounded Foliage Clusters */}
       <mesh position={[-0.02, 1.1, 0.02]} castShadow>
         <icosahedronGeometry args={[0.32, 1]} />
         <meshStandardMaterial color="#16a34a" roughness={0.52} />
@@ -72,7 +223,6 @@ function CornerFloorLamp3D({
         <cylinderGeometry args={[0.022, 0.026, 1.8, 12]} />
         <meshStandardMaterial color="#94a3b8" metalness={0.65} roughness={0.28} />
       </mesh>
-      {/* Warm Cylindrical Shade */}
       <mesh position={[0, 1.78, 0]} castShadow>
         <cylinderGeometry args={[0.17, 0.22, 0.34, 24]} />
         <meshStandardMaterial
@@ -108,7 +258,6 @@ function ActiveConduitPulse({
       return;
     }
     const progress = (clock.getElapsedTime() * 0.72 + phaseOffset) % 1;
-    // Ping-pong smoothly between hub and active desk
     const t = progress < 0.5 ? progress * 2 : (1 - progress) * 2;
     pulseRef.current.position.lerpVectors(startVec, endVec, t);
   });
@@ -131,9 +280,11 @@ function ActiveConduitPulse({
 
 export function RoomArchitecture3D({
   desks,
+  resolveCoords,
   themeMode,
 }: {
   readonly desks: readonly DeskLiveState[];
+  readonly resolveCoords: (deskId: DeskId) => DeskCoordinates3D;
   readonly themeMode: StudioThemeMode;
 }) {
   const outerRingRef = useRef<Mesh>(null);
@@ -256,12 +407,15 @@ export function RoomArchitecture3D({
 
       {/* Recessed Conduit Lines & Live Data Pulses from Hub to 3 Desks */}
       {desks.map((desk, idx) => {
-        const dx = desk.definition.coordinates.x - HUB_CENTER[0];
-        const dz = desk.definition.coordinates.z - HUB_CENTER[2];
+        const coords = resolveCoords(desk.definition.id);
+        const dx = coords.x - HUB_CENTER[0];
+        const dz = coords.z - HUB_CENTER[2];
         const length = Math.hypot(dx, dz);
         const angle = Math.atan2(dx, dz);
         const isBusy = VISUAL_STATE_THEMES[desk.visualState].isBusy;
-        const conduitHex = isBusy ? VISUAL_STATE_THEMES[desk.visualState].hex : desk.definition.accentHex;
+        const conduitHex = isBusy
+          ? VISUAL_STATE_THEMES[desk.visualState].hex
+          : desk.definition.accentHex;
         return (
           <group key={desk.definition.id}>
             <mesh
@@ -279,11 +433,7 @@ export function RoomArchitecture3D({
             </mesh>
             <ActiveConduitPulse
               from={HUB_CENTER}
-              to={[
-                desk.definition.coordinates.x,
-                desk.definition.coordinates.y,
-                desk.definition.coordinates.z,
-              ]}
+              to={[coords.x, coords.y, coords.z]}
               accentHex={conduitHex}
               active={isBusy}
               phaseOffset={idx * 0.33}
@@ -292,24 +442,24 @@ export function RoomArchitecture3D({
         );
       })}
 
-      {/* Rear Modern Glass, Acoustic Wood-Slat & Command Wall */}
-      <group position={[0, 1.65, -5.85]}>
+      {/* Rear Modern Glass, Acoustic Wood-Slat & Flagship Brand Sign Wall */}
+      <group position={[0, 1.72, -5.85]}>
         <mesh receiveShadow castShadow>
-          <boxGeometry args={[15.6, 3.3, 0.18]} />
+          <boxGeometry args={[15.6, 3.44, 0.18]} />
           <meshStandardMaterial color={wallColor} roughness={0.35} />
         </mesh>
 
         {/* Left & Right Warm Acoustic Oak Slats */}
         {[-6.9, -6.5, -6.1, -5.7, 5.7, 6.1, 6.5, 6.9].map((slatX) => (
           <mesh key={slatX} position={[slatX, 0.05, 0.11]} castShadow>
-            <boxGeometry args={[0.14, 2.7, 0.06]} />
+            <boxGeometry args={[0.14, 2.84, 0.06]} />
             <meshStandardMaterial color={woodFrameColor} roughness={0.5} />
           </mesh>
         ))}
 
         {/* Panoramic Frosted Glass Window Band */}
         <mesh position={[0, 0.25, 0.1]}>
-          <planeGeometry args={[10.4, 1.85]} />
+          <planeGeometry args={[10.4, 2.02]} />
           <meshStandardMaterial
             color={isLight ? '#dbeafe' : '#1e3a5f'}
             roughness={0.14}
@@ -317,64 +467,27 @@ export function RoomArchitecture3D({
           />
         </mesh>
 
-        {/* Central Strategy / Kanban Display Board on Rear Wall */}
-        <group position={[0, 0.26, 0.15]}>
-          <mesh castShadow>
-            <boxGeometry args={[4.4, 1.65, 0.08]} />
-            <meshStandardMaterial color={isLight ? '#0f172a' : '#090d16'} roughness={0.22} />
-          </mesh>
-          {/* Top Status Accent Strip */}
-          <mesh position={[0, 0.66, 0.044]}>
-            <planeGeometry args={[4.1, 0.12]} />
-            <meshStandardMaterial
-              color="#38bdf8"
-              emissive="#0284c7"
-              emissiveIntensity={anyBusy ? 0.95 : 0.45}
-            />
-          </mesh>
-          {/* 3 Kanban Columns with Miniature Task Cards */}
-          {[
-            { x: -1.35, color: '#0284c7' },
-            { x: 0, color: '#10b981' },
-            { x: 1.35, color: '#f59e0b' },
-          ].map((col) => (
-            <group key={col.x} position={[col.x, -0.08, 0.044]}>
-              <mesh>
-                <planeGeometry args={[1.18, 1.16]} />
-                <meshStandardMaterial
-                  color={col.color}
-                  emissive={col.color}
-                  emissiveIntensity={0.22}
-                />
-              </mesh>
-              {[0.34, 0.04, -0.26].map((cardY, idx) => (
-                <mesh key={idx} position={[0, cardY, 0.004]}>
-                  <planeGeometry args={[0.96, 0.2]} />
-                  <meshStandardMaterial
-                    color="#f8fafc"
-                    emissive={col.color}
-                    emissiveIntensity={idx === 0 ? 0.4 : 0.15}
-                  />
-                </mesh>
-              ))}
-            </group>
-          ))}
-        </group>
+        {/* Prominent Flagship Wall Signboard: VĂN PHÒNG / LÉP CODE AI */}
+        <StudioBrandSignboard3D
+          isLight={isLight}
+          anyBusy={anyBusy}
+          woodFrameColor={woodFrameColor}
+        />
 
-        {/* Window Mullions */}
-        {[-3.9, -2.55, 2.55, 3.9].map((xPos) => (
+        {/* Window Mullions flanking the Signboard */}
+        {[-4.2, -3.15, 3.15, 4.2].map((xPos) => (
           <mesh key={xPos} position={[xPos, 0.25, 0.11]}>
-            <boxGeometry args={[0.07, 1.88, 0.06]} />
+            <boxGeometry args={[0.07, 2.05, 0.06]} />
             <meshStandardMaterial color={trimColor} metalness={0.4} roughness={0.4} />
           </mesh>
         ))}
 
         {/* Warm Oak Crown Beam + Recessed Light Bar */}
-        <mesh position={[0, 1.6, 0.07]}>
+        <mesh position={[0, 1.66, 0.07]}>
           <boxGeometry args={[15.6, 0.14, 0.26]} />
           <meshStandardMaterial color={woodFrameColor} roughness={0.48} />
         </mesh>
-        <mesh position={[0, 1.5, 0.14]}>
+        <mesh position={[0, 1.56, 0.14]}>
           <boxGeometry args={[10.2, 0.03, 0.05]} />
           <meshStandardMaterial
             color="#fef9c3"

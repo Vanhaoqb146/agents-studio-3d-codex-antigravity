@@ -4,12 +4,45 @@ import { ContactShadows, OrbitControls } from '@react-three/drei';
 import { Lock, OctagonX, Plus } from 'lucide-react';
 import { Vector3 } from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
-import type { DeskId, DeskLiveState } from '@agent-studio/shared';
+import {
+  DEFAULT_DESK_DEFINITIONS,
+  type DeskCoordinates3D,
+  type DeskId,
+  type DeskLiveState,
+} from '@agent-studio/shared';
 import { usePageVisibility } from '../hooks/usePageVisibility.ts';
 import { useStudioStore } from '../state/studioStore.ts';
 import { VISUAL_STATE_THEMES, getPillClass } from '../theme/visualTokens.ts';
 import { ModernDesk3D } from './ModernDesk3D.tsx';
 import { RoomArchitecture3D } from './RoomArchitecture3D.tsx';
+
+const CANONICAL_DESK_COORDS: Record<DeskId, DeskCoordinates3D> = {
+  'agy-lead':
+    DEFAULT_DESK_DEFINITIONS.find((d) => d.id === 'agy-lead')?.coordinates ?? {
+      x: -4.6,
+      y: 0,
+      z: -0.95,
+      rotationY: 0.78,
+    },
+  'codex-logic':
+    DEFAULT_DESK_DEFINITIONS.find((d) => d.id === 'codex-logic')?.coordinates ?? {
+      x: 4.6,
+      y: 0,
+      z: -0.95,
+      rotationY: -0.78,
+    },
+  'codex-qa':
+    DEFAULT_DESK_DEFINITIONS.find((d) => d.id === 'codex-qa')?.coordinates ?? {
+      x: 0.0,
+      y: 0,
+      z: 3.05,
+      rotationY: Math.PI,
+    },
+};
+
+function resolveDeskCoords(deskId: DeskId): DeskCoordinates3D {
+  return CANONICAL_DESK_COORDS[deskId];
+}
 
 function CameraRig({
   selectedDesk,
@@ -31,11 +64,12 @@ function CameraRig({
     // Ensure all 3 desks in the V-arc fit comfortably regardless of drawer open state
     const baseDist = Math.min(24.0, Math.max(13.6, 8.6 / (aspect * 0.375)));
     const dist = selectedDesk ? Math.max(11.4, baseDist * 0.88) : baseDist;
-    const targetX = selectedDesk ? selectedDesk.definition.coordinates.x * 0.22 : 0;
-    const targetZ = selectedDesk ? selectedDesk.definition.coordinates.z * 0.22 - 0.15 : -0.3;
+    const selectedCoords = selectedDesk ? resolveDeskCoords(selectedDesk.definition.id) : null;
+    const targetX = selectedCoords ? selectedCoords.x * 0.2 : 0;
+    const targetZ = selectedCoords ? selectedCoords.z * 0.18 - 0.25 : -0.25;
 
-    desiredTarget.current.set(targetX, 0.55, targetZ);
-    desiredCamPos.current.set(targetX, 0.55 + dist * 0.58, targetZ + dist * 0.81);
+    desiredTarget.current.set(targetX, 0.65, targetZ);
+    desiredCamPos.current.set(targetX, 0.65 + dist * 0.58, targetZ + dist * 0.81);
     autoFraming.current = true;
   }, [selectedDesk, resetTick, widthBucket, size.width, size.height]);
 
@@ -94,9 +128,12 @@ function DeskAnchorProjector({
       if (!el) {
         continue;
       }
-      const { x, y, z } = desk.definition.coordinates;
-      // Anchor slightly behind/above the avatar so the nameplate floats cleanly above the workstation
-      scratch.current.set(x, y + 2.52, z - 0.32).project(camera);
+      const { x, y, z } = resolveDeskCoords(desk.definition.id);
+      if (desk.definition.id === 'codex-qa') {
+        scratch.current.set(x, y + 1.85, z + 0.62).project(camera);
+      } else {
+        scratch.current.set(x, y + 2.48, z - 0.25).project(camera);
+      }
 
       if (scratch.current.z > 1) {
         el.style.opacity = '0';
@@ -265,12 +302,17 @@ export function StudioCanvas() {
           color="#e0f2fe"
         />
 
-        <RoomArchitecture3D desks={desks} themeMode={themeMode} />
+        <RoomArchitecture3D
+          desks={desks}
+          resolveCoords={resolveDeskCoords}
+          themeMode={themeMode}
+        />
 
         {desks.map((desk) => (
           <ModernDesk3D
             key={desk.definition.id}
             desk={desk}
+            coordinates={resolveDeskCoords(desk.definition.id)}
             themeMode={themeMode}
             isSelected={selectedDeskId === desk.definition.id}
             onSelect={() => selectDesk(desk.definition.id)}
