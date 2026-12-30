@@ -97,6 +97,7 @@ interface StudioUiStore {
   updateDeskModel: (deskId: DeskId, payload: UpdateDeskModelPayload) => Promise<void>;
   publishContext: (payload: PublishContextPayload & { fromDeskId?: DeskId }) => Promise<void>;
   unlockDeskZone: (deskId: DeskId) => Promise<void>;
+  refreshProjectMap: () => Promise<void>;
   refreshNativeCodexSessions: () => Promise<void>;
   dispatchTask: (payload: CreateTaskPayload) => Promise<TaskRecord>;
   interruptTask: (taskId: string, force?: boolean) => Promise<void>;
@@ -399,6 +400,14 @@ export const useStudioStore = create<StudioUiStore>((set, get) => ({
     set({
       sharedContext,
       bannerMessage: { kind: 'info', text: `Đã mở khóa vùng file của bàn ${deskId}.` },
+    });
+  },
+
+  refreshProjectMap: async () => {
+    const { sharedContext } = await studioApi.refreshProjectMap(get().activeWorkspace?.id);
+    set({
+      sharedContext,
+      bannerMessage: { kind: 'info', text: 'Đã quét lại Bản đồ Dự án mới nhất.' },
     });
   },
 

@@ -215,6 +215,13 @@ export function registerHttpRoutes(app: FastifyInstance, orchestrator: StudioOrc
     return { sharedContext: orchestrator.unlockDeskZone(deskId, workspaceId) };
   });
 
+  app.post('/api/context/refresh-map', async (req) => {
+    const body = z
+      .object({ workspaceId: z.string().optional() })
+      .parse(req.body ?? {});
+    return { sharedContext: orchestrator.refreshProjectMap(body.workspaceId) };
+  });
+
   app.get('/api/codex/sessions', async (req) => {
     const query = z.object({ workspaceId: z.string().optional() }).parse(req.query);
     return { sessions: orchestrator.getNativeCodexSessions(query.workspaceId) };

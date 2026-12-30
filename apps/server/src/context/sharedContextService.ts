@@ -7,11 +7,26 @@ import type {
   PastedImageAttachment,
   PublishContextPayload,
   SharedContextSnapshot,
+  SharedContextStats,
 } from '@agent-studio/shared';
+import {
+  generateAutoProjectMap,
+  isProjectMapEmptyOrStale,
+} from './projectMapGenerator.ts';
+
+export const DEFAULT_CAPSULE_BUDGET = 6000;
+export const CONTRACTS_CHAR_BUDGET = 3200;
+export const HANDOFFS_CHAR_BUDGET = 1000;
+export const MAP_CHAR_BUDGET = 1500;
+
+const DESK_IDS: readonly DeskId[] = ['agy-lead', 'codex-logic', 'codex-qa'];
+const DEDUPE_WINDOW_MS = 30_000;
+const MAX_HANDOFF_FILES = 8;
 
 interface PersistedContextState {
   lockedZones: Record<DeskId, string[]>;
   recentHandoffs: HandoffEntry[];
+  projectMapManual?: boolean;
   updatedAt: string;
 }
 
@@ -38,70 +53,49 @@ function normalizeRelPath(inputPath: string, workspacePath?: string): string {
     .toLowerCase();
 }
 
-function generateAutoProjectMap(workspacePath: string): string {
-  const lines: string[] = [`# Project Map — ${path.basename(workspacePath)}`];
+function hashContent(value: string): string {
+  return crypto.createHash('sha256').update(value).digest('hex');
+}
 
-  const pkgPath = path.join(workspacePath, 'package.json');
-  if (fs.existsSync(pkgPath)) {
-    try {
-      const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as {
-        name?: string;
-        workspaces?: string[];
-        scripts?: Record<string, string>;
-        dependencies?: Record<string, string>;
-      };
-      lines.push(`- Stack: Node.js / TypeScript (${pkg.name ?? path.basename(workspacePath)})`);
-      if (pkg.workspaces?.length) {
-        lines.push(`- Workspaces: ${pkg.workspaces.join(', ')}`);
-      }
-      const scriptNames = Object.keys(pkg.scripts ?? {}).slice(0, 8);
-      if (scriptNames.length > 0) {
-        lines.push(`- Scripts: ${scriptNames.join(', ')}`);
-      }
-      const deps = Object.keys(pkg.dependencies ?? {}).slice(0, 10);
-      if (deps.length > 0) {
-        lines.push(`- Key deps: ${deps.join(', ')}`);
-      }
-    } catch {
-      // Ignore invalid package.json
+function sanitizeSummary(raw: string): string {
+  return raw.replace(/\s+/g, ' ').trim();
+}
+
+function selectBalancedHandoffs(handoffs: readonly HandoffEntry[], maxCount = 4): HandoffEntry[] {
+  const pickedIds = new Set<string>();
+  const picked: HandoffEntry[] = [];
+
+  for (const deskId of ['codex-logic', 'agy-lead', 'codex-qa'] as const) {
+    const latestForDesk = handoffs.find((h) => h.fromDeskId === deskId);
+    if (latestForDesk && !pickedIds.has(latestForDesk.id)) {
+      pickedIds.add(latestForDesk.id);
+      picked.push(latestForDesk);
     }
-  } else if (fs.existsSync(path.join(workspacePath, 'pyproject.toml'))) {
-    lines.push('- Stack: Python (pyproject.toml)');
   }
 
-  lines.push('\n## Structure (depth 2)');
-  const skip = new Set(['node_modules', '.git', 'dist', '.agent-studio', '.next', '__pycache__']);
-  try {
-    const topEntries = fs
-      .readdirSync(workspacePath, { withFileTypes: true })
-      .filter((e) => !skip.has(e.name) && !e.name.startsWith('.'))
-      .sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name))
-      .slice(0, 16);
-
-    for (const entry of topEntries) {
-      if (entry.isDirectory()) {
-        lines.push(`- ${entry.name}/`);
-        try {
-          const children = fs
-            .readdirSync(path.join(workspacePath, entry.name), { withFileTypes: true })
-            .filter((c) => !skip.has(c.name) && !c.name.startsWith('.'))
-            .slice(0, 8)
-            .map((c) => (c.isDirectory() ? `${c.name}/` : c.name));
-          if (children.length > 0) {
-            lines.push(`  - ${children.join(', ')}`);
-          }
-        } catch {
-          // Skip unreadable subdirectory
-        }
-      } else {
-        lines.push(`- ${entry.name}`);
-      }
+  for (const entry of handoffs) {
+    if (picked.length >= maxCount) {
+      break;
     }
-  } catch {
-    lines.push('- (Không đọc được cây thư mục)');
+    if (!pickedIds.has(entry.id)) {
+      pickedIds.add(entry.id);
+      picked.push(entry);
+    }
   }
 
-  return lines.slice(0, 50).join('\n');
+  return picked
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, maxCount);
+}
+
+function formatHandoffLine(entry: HandoffEntry): string {
+  let filesSuffix = '';
+  if (entry.touchedFiles.length > 0) {
+    const shown = entry.touchedFiles.slice(0, MAX_HANDOFF_FILES);
+    const extra = entry.touchedFiles.length - shown.length;
+    filesSuffix = ` (files: ${shown.join(', ')}${extra > 0 ? `, +${extra} more` : ''})`;
+  }
+  return `- [${entry.fromDeskId}] ${entry.summary}${filesSuffix}`;
 }
 
 function ensureGitExclude(workspacePath: string): void {
@@ -123,8 +117,41 @@ function ensureGitExclude(workspacePath: string): void {
 }
 
 export class SharedContextService {
+  private readonly lastInjectedHashByThread = new Map<string, string>();
+
   private getContextDir(workspacePath: string): string {
     return path.join(workspacePath, '.agent-studio', 'context');
+  }
+
+  private getThreadHashKey(workspacePath: string, deskId: DeskId, threadId: string): string {
+    return `${workspacePath}::${deskId}::${threadId}`;
+  }
+
+  private readPersistedState(stateFile: string): PersistedContextState {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(stateFile, 'utf8')) as Partial<PersistedContextState>;
+      return {
+        lockedZones: {
+          'agy-lead': parsed.lockedZones?.['agy-lead'] ?? [],
+          'codex-logic': parsed.lockedZones?.['codex-logic'] ?? [],
+          'codex-qa': parsed.lockedZones?.['codex-qa'] ?? [],
+        },
+        recentHandoffs: Array.isArray(parsed.recentHandoffs) ? parsed.recentHandoffs : [],
+        projectMapManual: Boolean(parsed.projectMapManual),
+        updatedAt: parsed.updatedAt ?? new Date().toISOString(),
+      };
+    } catch {
+      return {
+        lockedZones: {
+          'agy-lead': [],
+          'codex-logic': [],
+          'codex-qa': [],
+        },
+        recentHandoffs: [],
+        projectMapManual: false,
+        updatedAt: new Date().toISOString(),
+      };
+    }
   }
 
   private ensureInitialized(workspacePath: string): string {
@@ -149,6 +176,7 @@ export class SharedContextService {
       const initial: PersistedContextState = {
         lockedZones: { ...EMPTY_LOCKED_ZONES },
         recentHandoffs: [],
+        projectMapManual: false,
         updatedAt: new Date().toISOString(),
       };
       fs.writeFileSync(stateFile, JSON.stringify(initial, null, 2), 'utf8');
@@ -156,32 +184,131 @@ export class SharedContextService {
     return dir;
   }
 
+  private buildCapsuleFromParts(
+    projectMap: string,
+    activeContracts: string,
+    lockedZones: Readonly<Record<DeskId, readonly string[]>>,
+    recentHandoffs: readonly HandoffEntry[],
+    targetDeskId: DeskId,
+    maxChars: number,
+  ): string {
+    const otherLocks: string[] = [];
+    for (const deskId of DESK_IDS) {
+      if (deskId === targetDeskId) {
+        continue;
+      }
+      const paths = lockedZones[deskId];
+      if (paths.length > 0) {
+        otherLocks.push(`- ${deskId} OWNS (DO NOT EDIT): ${paths.join(', ')}`);
+      }
+    }
+
+    // Priority 1: Locked File Zones (never truncated)
+    const locksSection =
+      otherLocks.length > 0
+        ? `[LOCKED FILE ZONES — DO NOT MODIFY]\n${otherLocks.join('\n')}`
+        : '';
+
+    // Priority 2: Active Contracts (up to CONTRACTS_CHAR_BUDGET)
+    const contractsTrimmed = activeContracts.trim();
+    const contractsBody =
+      contractsTrimmed.length > CONTRACTS_CHAR_BUDGET
+        ? `${contractsTrimmed.slice(0, CONTRACTS_CHAR_BUDGET)}\n... (đã rút gọn — đọc đầy đủ tại .agent-studio/context/active-contracts.md)`
+        : contractsTrimmed;
+    const contractsSection = contractsBody ? `[ACTIVE CONTRACTS & DECISIONS]\n${contractsBody}` : '';
+
+    // Priority 3: Balanced Recent Handoffs (up to HANDOFFS_CHAR_BUDGET)
+    const balanced = selectBalancedHandoffs(recentHandoffs, 4);
+    const handoffLines: string[] = [];
+    let handoffUsed = 0;
+    for (const entry of balanced) {
+      const line = formatHandoffLine(entry);
+      const nextSize = handoffUsed + (handoffLines.length > 0 ? 1 : 0) + line.length;
+      if (handoffLines.length > 0 && nextSize > HANDOFFS_CHAR_BUDGET) {
+        break;
+      }
+      handoffLines.push(line.slice(0, HANDOFFS_CHAR_BUDGET));
+      handoffUsed = nextSize;
+    }
+    const handoffsSection =
+      handoffLines.length > 0 ? `[RECENT TEAM HANDOFFS]\n${handoffLines.join('\n')}` : '';
+
+    // Priority 4: Project Map (uses remaining budget, clamped between 800 and MAP_CHAR_BUDGET)
+    const nonMapText = [contractsSection, handoffsSection, locksSection]
+      .filter(Boolean)
+      .join('\n\n');
+    const separatorReserve = nonMapText ? 2 : 0;
+    const headerReserve = '[SHARED PROJECT MAP]\n'.length;
+    const rawRemaining = maxChars - nonMapText.length - separatorReserve - headerReserve;
+    let mapSection = '';
+    if (rawRemaining > 0) {
+      const mapLimit = Math.min(MAP_CHAR_BUDGET, Math.max(800, rawRemaining));
+      const trimmedMap = projectMap.trim();
+      if (trimmedMap) {
+        mapSection = `[SHARED PROJECT MAP]\n${trimmedMap.slice(0, Math.min(mapLimit, rawRemaining))}`;
+      }
+    }
+
+    const sections = [mapSection, contractsSection, handoffsSection, locksSection]
+      .filter(Boolean)
+      .join('\n\n');
+
+    return sections.length <= maxChars ? sections : `${sections.slice(0, maxChars)}\n...`;
+  }
+
+  private computeStats(
+    projectMap: string,
+    activeContracts: string,
+    lockedZones: Readonly<Record<DeskId, readonly string[]>>,
+    recentHandoffs: readonly HandoffEntry[],
+    mapAutoManaged: boolean,
+  ): SharedContextStats {
+    const capsule = this.buildCapsuleFromParts(
+      projectMap,
+      activeContracts,
+      lockedZones,
+      recentHandoffs,
+      'codex-logic',
+      DEFAULT_CAPSULE_BUDGET,
+    );
+    const contractsChars = activeContracts.trim().length;
+    return {
+      capsuleChars: capsule.length,
+      capsuleBudget: DEFAULT_CAPSULE_BUDGET,
+      estimatedTokens: Math.ceil(capsule.length / 4),
+      contractsChars,
+      contractsBudget: CONTRACTS_CHAR_BUDGET,
+      contractsTruncated: contractsChars > CONTRACTS_CHAR_BUDGET,
+      mapAutoManaged,
+    };
+  }
+
   readSnapshot(workspacePath: string): SharedContextSnapshot {
     const dir = this.ensureInitialized(workspacePath);
-    const projectMap = fs.readFileSync(path.join(dir, 'project-map.md'), 'utf8');
-    const activeContracts = fs.readFileSync(path.join(dir, 'active-contracts.md'), 'utf8');
+    const mapFile = path.join(dir, 'project-map.md');
+    const contractsFile = path.join(dir, 'active-contracts.md');
+    const stateFile = path.join(dir, 'context-state.json');
 
-    let state: PersistedContextState = {
-      lockedZones: { 'agy-lead': [], 'codex-logic': [], 'codex-qa': [] },
-      recentHandoffs: [],
-      updatedAt: new Date().toISOString(),
-    };
-    try {
-      const parsed = JSON.parse(
-        fs.readFileSync(path.join(dir, 'context-state.json'), 'utf8'),
-      ) as Partial<PersistedContextState>;
-      state = {
-        lockedZones: {
-          'agy-lead': parsed.lockedZones?.['agy-lead'] ?? [],
-          'codex-logic': parsed.lockedZones?.['codex-logic'] ?? [],
-          'codex-qa': parsed.lockedZones?.['codex-qa'] ?? [],
-        },
-        recentHandoffs: Array.isArray(parsed.recentHandoffs) ? parsed.recentHandoffs : [],
-        updatedAt: parsed.updatedAt ?? new Date().toISOString(),
-      };
-    } catch {
-      // Fallback to clean state
+    const state = this.readPersistedState(stateFile);
+    let projectMap = fs.readFileSync(mapFile, 'utf8');
+    if (!state.projectMapManual && isProjectMapEmptyOrStale(workspacePath, mapFile, projectMap)) {
+      projectMap = generateAutoProjectMap(workspacePath);
+      try {
+        fs.writeFileSync(mapFile, projectMap, 'utf8');
+      } catch {
+        // Non-fatal if read-only
+      }
     }
+
+    const activeContracts = fs.readFileSync(contractsFile, 'utf8');
+    const mapAutoManaged = !state.projectMapManual;
+    const stats = this.computeStats(
+      projectMap,
+      activeContracts,
+      state.lockedZones,
+      state.recentHandoffs,
+      mapAutoManaged,
+    );
 
     return {
       workspacePath,
@@ -190,7 +317,27 @@ export class SharedContextService {
       lockedZones: state.lockedZones,
       recentHandoffs: state.recentHandoffs,
       updatedAt: state.updatedAt,
+      stats,
     };
+  }
+
+  refreshProjectMap(workspacePath: string): SharedContextSnapshot {
+    const dir = this.ensureInitialized(workspacePath);
+    const mapFile = path.join(dir, 'project-map.md');
+    const stateFile = path.join(dir, 'context-state.json');
+
+    const freshMap = generateAutoProjectMap(workspacePath);
+    fs.writeFileSync(mapFile, freshMap, 'utf8');
+
+    const state = this.readPersistedState(stateFile);
+    const nextState: PersistedContextState = {
+      ...state,
+      projectMapManual: false,
+      updatedAt: new Date().toISOString(),
+    };
+    fs.writeFileSync(stateFile, JSON.stringify(nextState, null, 2), 'utf8');
+
+    return this.readSnapshot(workspacePath);
   }
 
   publishUpdate(
@@ -199,10 +346,13 @@ export class SharedContextService {
     payload: PublishContextPayload,
   ): SharedContextSnapshot {
     const dir = this.ensureInitialized(workspacePath);
-    const current = this.readSnapshot(workspacePath);
+    const stateFile = path.join(dir, 'context-state.json');
+    const currentState = this.readPersistedState(stateFile);
 
+    let projectMapManual = Boolean(currentState.projectMapManual);
     if (typeof payload.projectMap === 'string' && payload.projectMap.trim().length > 0) {
       fs.writeFileSync(path.join(dir, 'project-map.md'), payload.projectMap.trim() + '\n', 'utf8');
+      projectMapManual = true;
     }
     if (typeof payload.apiContracts === 'string' && payload.apiContracts.trim().length > 0) {
       fs.writeFileSync(
@@ -213,10 +363,11 @@ export class SharedContextService {
     }
 
     const now = new Date().toISOString();
+    const nowMs = Date.parse(now);
     const nextLockedZones: Record<DeskId, string[]> = {
-      'agy-lead': [...current.lockedZones['agy-lead']],
-      'codex-logic': [...current.lockedZones['codex-logic']],
-      'codex-qa': [...current.lockedZones['codex-qa']],
+      'agy-lead': [...currentState.lockedZones['agy-lead']],
+      'codex-logic': [...currentState.lockedZones['codex-logic']],
+      'codex-qa': [...currentState.lockedZones['codex-qa']],
     };
     if (payload.lockedPaths !== undefined) {
       nextLockedZones[fromDeskId] = payload.lockedPaths
@@ -224,82 +375,110 @@ export class SharedContextService {
         .filter((p) => p.length > 0);
     }
 
-    const entry: HandoffEntry = {
-      id: crypto.randomUUID(),
-      fromDeskId,
-      summary: payload.summary.trim(),
-      apiContracts: payload.apiContracts?.trim() ?? '',
-      touchedFiles: [...(payload.touchedFiles ?? [])],
-      lockedPaths: [...nextLockedZones[fromDeskId]],
-      createdAt: now,
-    };
+    const cleanedSummary = sanitizeSummary(payload.summary);
+    const prevTop = currentState.recentHandoffs[0];
+    const isDuplicate =
+      Boolean(prevTop) &&
+      prevTop!.fromDeskId === fromDeskId &&
+      prevTop!.summary === cleanedSummary &&
+      nowMs - Date.parse(prevTop!.createdAt) <= DEDUPE_WINDOW_MS;
+
+    const nextHandoffs = isDuplicate
+      ? [...currentState.recentHandoffs]
+      : [
+          {
+            id: crypto.randomUUID(),
+            fromDeskId,
+            summary: cleanedSummary,
+            apiContracts: payload.apiContracts?.trim() ?? '',
+            touchedFiles: [...(payload.touchedFiles ?? [])],
+            lockedPaths: [...nextLockedZones[fromDeskId]],
+            createdAt: now,
+          },
+          ...currentState.recentHandoffs,
+        ].slice(0, 12);
 
     const nextState: PersistedContextState = {
       lockedZones: nextLockedZones,
-      recentHandoffs: [entry, ...current.recentHandoffs].slice(0, 12),
+      recentHandoffs: nextHandoffs,
+      projectMapManual,
       updatedAt: now,
     };
-    fs.writeFileSync(path.join(dir, 'context-state.json'), JSON.stringify(nextState, null, 2), 'utf8');
+    fs.writeFileSync(stateFile, JSON.stringify(nextState, null, 2), 'utf8');
 
     return this.readSnapshot(workspacePath);
   }
 
   unlockDeskZone(workspacePath: string, deskId: DeskId): SharedContextSnapshot {
     const dir = this.ensureInitialized(workspacePath);
-    const current = this.readSnapshot(workspacePath);
+    const stateFile = path.join(dir, 'context-state.json');
+    const currentState = this.readPersistedState(stateFile);
     const nextLockedZones: Record<DeskId, string[]> = {
-      'agy-lead': [...current.lockedZones['agy-lead']],
-      'codex-logic': [...current.lockedZones['codex-logic']],
-      'codex-qa': [...current.lockedZones['codex-qa']],
+      'agy-lead': [...currentState.lockedZones['agy-lead']],
+      'codex-logic': [...currentState.lockedZones['codex-logic']],
+      'codex-qa': [...currentState.lockedZones['codex-qa']],
     };
     nextLockedZones[deskId] = [];
 
     const nextState: PersistedContextState = {
       lockedZones: nextLockedZones,
-      recentHandoffs: [...current.recentHandoffs],
+      recentHandoffs: [...currentState.recentHandoffs],
+      projectMapManual: Boolean(currentState.projectMapManual),
       updatedAt: new Date().toISOString(),
     };
-    fs.writeFileSync(path.join(dir, 'context-state.json'), JSON.stringify(nextState, null, 2), 'utf8');
+    fs.writeFileSync(stateFile, JSON.stringify(nextState, null, 2), 'utf8');
     return this.readSnapshot(workspacePath);
   }
 
   buildCompactContextCapsule(
     workspacePath: string,
     targetDeskId: DeskId,
-    maxChars = 4800,
+    maxChars = DEFAULT_CAPSULE_BUDGET,
   ): string {
     const snap = this.readSnapshot(workspacePath);
-    const otherLocks: string[] = [];
-    for (const deskId of ['agy-lead', 'codex-logic', 'codex-qa'] as const) {
-      if (deskId === targetDeskId) {
-        continue;
+    return this.buildCapsuleFromParts(
+      snap.projectMap,
+      snap.activeContracts,
+      snap.lockedZones,
+      snap.recentHandoffs,
+      targetDeskId,
+      maxChars,
+    );
+  }
+
+  buildCapsuleForTurn(
+    workspacePath: string,
+    deskId: DeskId,
+    threadId: string | null,
+    opts?: { isSteer?: boolean },
+  ): string | null {
+    const capsule = this.buildCompactContextCapsule(workspacePath, deskId);
+    const hash = hashContent(capsule);
+    if (threadId) {
+      const key = this.getThreadHashKey(workspacePath, deskId, threadId);
+      if (this.lastInjectedHashByThread.get(key) === hash) {
+        return null;
       }
-      const paths = snap.lockedZones[deskId];
-      if (paths.length > 0) {
-        otherLocks.push(`- ${deskId} OWNS (DO NOT EDIT): ${paths.join(', ')}`);
-      }
+      this.lastInjectedHashByThread.set(key, hash);
+      return opts?.isSteer
+        ? `[SHARED CONTEXT UPDATED — VUI LÒNG CẬP NHẬT]\n${capsule}`
+        : capsule;
     }
+    return capsule;
+  }
 
-    const recentNotes = snap.recentHandoffs
-      .slice(0, 3)
-      .map(
-        (h) =>
-          `- [${h.fromDeskId}] ${h.summary}${h.touchedFiles.length ? ` (files: ${h.touchedFiles.join(', ')})` : ''}`,
-      )
-      .join('\n');
-
-    const sections = [
-      `[SHARED PROJECT MAP]\n${snap.projectMap.slice(0, 1600)}`,
-      `[ACTIVE CONTRACTS & DECISIONS]\n${snap.activeContracts.slice(0, 1600)}`,
-      recentNotes ? `[RECENT TEAM HANDOFFS]\n${recentNotes}` : '',
-      otherLocks.length > 0
-        ? `[LOCKED FILE ZONES — DO NOT MODIFY]\n${otherLocks.join('\n')}`
-        : '',
-    ]
-      .filter(Boolean)
-      .join('\n\n');
-
-    return sections.length <= maxChars ? sections : `${sections.slice(0, maxChars)}\n...`;
+  rememberThreadCapsule(
+    workspacePath: string,
+    deskId: DeskId,
+    threadId: string,
+    capsule: string | null,
+  ): void {
+    if (!capsule) {
+      return;
+    }
+    const stripped = capsule.replace(/^\[SHARED CONTEXT UPDATED — VUI LÒNG CẬP NHẬT\]\n/, '');
+    const key = this.getThreadHashKey(workspacePath, deskId, threadId);
+    this.lastInjectedHashByThread.set(key, hashContent(stripped));
   }
 
   checkZoneViolation(
@@ -313,7 +492,7 @@ export class SharedContextService {
       return null;
     }
 
-    for (const ownerDesk of ['agy-lead', 'codex-logic', 'codex-qa'] as const) {
+    for (const ownerDesk of DESK_IDS) {
       if (ownerDesk === actingDeskId) {
         continue;
       }
@@ -322,10 +501,7 @@ export class SharedContextService {
         if (!normLock) {
           continue;
         }
-        if (
-          normalizedTouched === normLock ||
-          normalizedTouched.startsWith(`${normLock}/`)
-        ) {
+        if (normalizedTouched === normLock || normalizedTouched.startsWith(`${normLock}/`)) {
           return ownerDesk;
         }
       }

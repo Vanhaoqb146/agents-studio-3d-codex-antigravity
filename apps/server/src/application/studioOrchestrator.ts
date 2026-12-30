@@ -219,17 +219,30 @@ export class StudioOrchestrator {
     this.emit({ type: 'context.updated', payload: updated });
 
     if (fromDeskId === 'agy-lead') {
-      this.desks.transition(
-        'agy-lead',
-        {
-          visualState: payload.visualState ?? 'editing',
-          activeTaskId: null,
-          headline: payload.headline?.trim() || 'Đang đồng bộ từ Antigravity App',
-          detail: payload.summary.slice(0, 180),
-        },
-        targetWorkspace.id,
-      );
+      const currentDesk = this.desks.getState('agy-lead', targetWorkspace.id);
+      if (!currentDesk.activeTaskId) {
+        this.desks.transition(
+          'agy-lead',
+          {
+            visualState: payload.visualState ?? 'editing',
+            activeTaskId: null,
+            headline: payload.headline?.trim() || 'Đang đồng bộ từ Antigravity App',
+            detail: payload.summary.slice(0, 180),
+          },
+          targetWorkspace.id,
+        );
+      }
     }
+    return updated;
+  }
+
+  refreshProjectMap(workspaceId?: string): SharedContextSnapshot {
+    const target = this.resolveTargetWorkspace(workspaceId);
+    if (!target) {
+      throw new Error('Chưa có dự án đang mở.');
+    }
+    const updated = this.sharedContext.refreshProjectMap(target.path);
+    this.emit({ type: 'context.updated', payload: updated });
     return updated;
   }
 
@@ -360,13 +373,17 @@ export class StudioOrchestrator {
         summary: `Khóa vùng làm việc cho task "${deriveTaskTitle(payload.prompt, payload.title)}"`,
         lockedPaths: lockedTargetPaths,
       });
-      this.desks.syncLockedZones(updatedCtx.lockedZones);
+      this.desks.syncLockedZones(updatedCtx.lockedZones, workspace.id);
       this.emit({ type: 'context.updated', payload: updatedCtx });
     }
 
     const shouldInjectContext = payload.injectSharedContext ?? true;
     const contextCapsule = shouldInjectContext
-      ? this.sharedContext.buildCompactContextCapsule(workspace.path, deskDef.id)
+      ? this.sharedContext.buildCapsuleForTurn(
+          workspace.path,
+          deskDef.id,
+          payload.resumeThreadId ?? null,
+        )
       : null;
 
     const now = new Date().toISOString();
@@ -505,11 +522,20 @@ export class StudioOrchestrator {
       ? instruction
       : `${existing.prompt}\n\n[CHỈ ĐẠO NẮN HƯỚNG BỔ SUNG TỪ ANH — ƯU TIÊN TUÂN THỦ]:\n${instruction}`;
 
+    const steerCapsule = existing.sessionThreadId
+      ? this.sharedContext.buildCapsuleForTurn(
+          existing.workspacePath,
+          deskDef.id,
+          existing.sessionThreadId,
+          { isSteer: true },
+        )
+      : null;
+
     this.runner.launchTurn({
       initialTask: updatedTask,
       deskDef,
       turnPrompt: steerPrompt,
-      contextCapsule: null,
+      contextCapsule: steerCapsule,
       imageFilePaths: newImages,
       fullApproval: payload.fullApproval,
       autoOrchestrate: payload.autoOrchestrate,

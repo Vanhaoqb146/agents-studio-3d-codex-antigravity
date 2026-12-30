@@ -26,6 +26,14 @@ function cleanPreviewText(text: string, limit = 200): string {
   return cleaned.length <= limit ? cleaned : `${cleaned.slice(0, limit - 1)}…`;
 }
 
+function formatCleanHandoffSummary(finalSummary: string, fallbackTitle: string): string {
+  const cleaned = cleanPreviewText(finalSummary, 280);
+  if (cleaned.length >= 12) {
+    return cleaned;
+  }
+  return cleanPreviewText(fallbackTitle, 200) || 'Hoàn tất lượt xử lý';
+}
+
 interface ActiveTaskExecution {
   readonly taskId: string;
   readonly deskId: DeskId;
@@ -370,12 +378,29 @@ export class TaskExecutionRunner {
         this.emit({ type: 'task.updated', payload: currentTask });
 
         if (!interrupted) {
+          if (currentTask.sessionThreadId && contextCapsule) {
+            this.sharedContext.rememberThreadCapsule(
+              currentTask.workspacePath,
+              deskDef.id,
+              currentTask.sessionThreadId,
+              contextCapsule,
+            );
+          }
           try {
             const updatedCtx = this.sharedContext.publishUpdate(currentTask.workspacePath, deskDef.id, {
-              summary: `[${currentTask.title}] ${cleanPreviewText(result.finalSummary, 300)}`,
+              summary: formatCleanHandoffSummary(result.finalSummary, currentTask.title),
               touchedFiles: refreshedGit.changedFiles.map((f) => f.path),
             });
-            this.emit({ type: 'context.updated', payload: updatedCtx });
+            if (currentTask.lockedTargetPaths.length > 0) {
+              const unlockedCtx = this.sharedContext.unlockDeskZone(
+                currentTask.workspacePath,
+                deskDef.id,
+              );
+              this.desks.syncLockedZones(unlockedCtx.lockedZones, currentTask.workspaceId);
+              this.emit({ type: 'context.updated', payload: unlockedCtx });
+            } else {
+              this.emit({ type: 'context.updated', payload: updatedCtx });
+            }
           } catch {
             // Non-fatal if workspace disappeared
           }

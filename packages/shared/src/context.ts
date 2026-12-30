@@ -10,6 +10,16 @@ export interface HandoffEntry {
   readonly createdAt: string;
 }
 
+export interface SharedContextStats {
+  readonly capsuleChars: number;
+  readonly capsuleBudget: number;
+  readonly estimatedTokens: number;
+  readonly contractsChars: number;
+  readonly contractsBudget: number;
+  readonly contractsTruncated: boolean;
+  readonly mapAutoManaged: boolean;
+}
+
 export interface SharedContextSnapshot {
   readonly workspacePath: string;
   readonly projectMap: string;
@@ -17,6 +27,7 @@ export interface SharedContextSnapshot {
   readonly lockedZones: Readonly<Record<DeskId, readonly string[]>>;
   readonly recentHandoffs: readonly HandoffEntry[];
   readonly updatedAt: string;
+  readonly stats?: SharedContextStats;
 }
 
 export interface PublishContextPayload {

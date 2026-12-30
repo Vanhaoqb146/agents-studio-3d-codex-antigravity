@@ -85,6 +85,17 @@ describe('HTTP Routes & Localhost Origin Guard', () => {
     expect(ctxRes.json().sharedContext.lockedZones['agy-lead']).toContain(
       'apps/web/src/components',
     );
+    expect(ctxRes.json().sharedContext.stats.contractsBudget).toBe(3200);
+
+    // Refresh auto project map endpoint
+    const refreshMapRes = await app.inject({
+      method: 'POST',
+      url: '/api/context/refresh-map',
+      payload: {},
+    });
+    expect(refreshMapRes.statusCode).toBe(200);
+    expect(refreshMapRes.json().sharedContext.projectMap).toContain('## Structure (depth 2)');
+    expect(refreshMapRes.json().sharedContext.stats.mapAutoManaged).toBe(true);
 
     // Browse API returns child directories
     const browseRes = await app.inject({

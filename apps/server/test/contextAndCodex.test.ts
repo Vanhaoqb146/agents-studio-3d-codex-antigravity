@@ -69,6 +69,107 @@ describe('SharedContextService & ZoneLockGuard', () => {
       svc.checkZoneViolation(tempDir, 'codex-logic', 'apps/web/src/components/Cart.tsx'),
     ).toBeNull();
   });
+
+  it('auto-refreshes empty/stale project map and detects multi-folder stacks', () => {
+    const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-studio-empty-'));
+    try {
+      const svc = new SharedContextService();
+      const first = svc.readSnapshot(emptyDir);
+      expect(first.projectMap).toContain('## Structure (depth 2)');
+      expect(first.projectMap).toContain('đang trống');
+
+      // Add multi-stack subdirectories after initialization
+      fs.mkdirSync(path.join(emptyDir, 'frontend'), { recursive: true });
+      fs.writeFileSync(
+        path.join(emptyDir, 'frontend', 'package.json'),
+        JSON.stringify({ name: 'web-ui' }),
+        'utf8',
+      );
+      fs.mkdirSync(path.join(emptyDir, 'backend'), { recursive: true });
+      fs.writeFileSync(path.join(emptyDir, 'backend', 'requirements.txt'), 'fastapi\n', 'utf8');
+
+      // readSnapshot automatically refreshes the empty structure map
+      const refreshed = svc.readSnapshot(emptyDir);
+      expect(refreshed.projectMap).toContain('frontend/');
+      expect(refreshed.projectMap).toContain('backend/');
+      expect(refreshed.projectMap).toContain('Python');
+      expect(refreshed.stats?.mapAutoManaged).toBe(true);
+
+      // Manual override persists until refreshProjectMap is called
+      svc.publishUpdate(emptyDir, 'agy-lead', {
+        summary: 'Custom map',
+        projectMap: '# Custom Map\n- manually pinned',
+      });
+      const manual = svc.readSnapshot(emptyDir);
+      expect(manual.projectMap).toContain('manually pinned');
+      expect(manual.stats?.mapAutoManaged).toBe(false);
+
+      const resetAuto = svc.refreshProjectMap(emptyDir);
+      expect(resetAuto.projectMap).toContain('frontend/');
+      expect(resetAuto.stats?.mapAutoManaged).toBe(true);
+    } finally {
+      fs.rmSync(emptyDir, { recursive: true, force: true });
+    }
+  });
+
+  it('uses priority dynamic budget preserving contracts up to 3200 chars and warns when truncated', () => {
+    const svc = new SharedContextService();
+    const midContract = `POST /api/items\n${'x'.repeat(2400)}\nEND_OF_2400`;
+    svc.publishUpdate(tempDir, 'agy-lead', {
+      summary: 'Chốt contract 2400 ký tự',
+      apiContracts: midContract,
+    });
+
+    const snapMid = svc.readSnapshot(tempDir);
+    expect(snapMid.stats?.contractsTruncated).toBe(false);
+    const capsuleMid = svc.buildCompactContextCapsule(tempDir, 'codex-logic');
+    expect(capsuleMid).toContain('END_OF_2400');
+
+    const longContract = `START\n${'y'.repeat(3600)}\nEND_OF_LONG`;
+    svc.publishUpdate(tempDir, 'agy-lead', {
+      summary: 'Chốt contract dài',
+      apiContracts: longContract,
+    });
+    const snapLong = svc.readSnapshot(tempDir);
+    expect(snapLong.stats?.contractsTruncated).toBe(true);
+    const capsuleLong = svc.buildCompactContextCapsule(tempDir, 'codex-logic');
+    expect(capsuleLong).toContain('.agent-studio/context/active-contracts.md');
+    expect(capsuleLong).not.toContain('END_OF_LONG');
+  });
+
+  it('keeps codex handoffs visible even after multiple agy-lead handoffs and skips duplicate capsules', () => {
+    const svc = new SharedContextService();
+    svc.publishUpdate(tempDir, 'codex-logic', {
+      summary: 'Đã hoàn thành backend API site-maps',
+      touchedFiles: ['backend/routes/site_maps.py'],
+    });
+    svc.publishUpdate(tempDir, 'agy-lead', { summary: 'Agy note 1' });
+    svc.publishUpdate(tempDir, 'agy-lead', { summary: 'Agy note 2' });
+    svc.publishUpdate(tempDir, 'agy-lead', { summary: 'Agy note 3' });
+
+    const capsule = svc.buildCompactContextCapsule(tempDir, 'codex-qa');
+    expect(capsule).toContain('[codex-logic] Đã hoàn thành backend API site-maps');
+    expect(capsule).toContain('[agy-lead] Agy note 3');
+
+    // Duplicate summary from same desk inside dedupe window is ignored
+    const beforeCount = svc.readSnapshot(tempDir).recentHandoffs.length;
+    svc.publishUpdate(tempDir, 'agy-lead', { summary: 'Agy note 3' });
+    expect(svc.readSnapshot(tempDir).recentHandoffs.length).toBe(beforeCount);
+
+    // Anti-duplicate delta capsule fingerprinting per thread
+    const firstTurn = svc.buildCapsuleForTurn(tempDir, 'codex-logic', 'thr-1');
+    expect(firstTurn).toBeTruthy();
+    const secondUnchanged = svc.buildCapsuleForTurn(tempDir, 'codex-logic', 'thr-1');
+    expect(secondUnchanged).toBeNull();
+
+    svc.publishUpdate(tempDir, 'agy-lead', {
+      summary: 'Cập nhật contract mới',
+      apiContracts: 'GET /api/v2/health -> { ok: true }',
+    });
+    const steered = svc.buildCapsuleForTurn(tempDir, 'codex-logic', 'thr-1', { isSteer: true });
+    expect(steered).toContain('[SHARED CONTEXT UPDATED');
+    expect(steered).toContain('GET /api/v2/health');
+  });
 });
 
 describe('Codex CLI Args & Model Catalog', () => {

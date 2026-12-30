@@ -116,6 +116,12 @@ export const studioApi = {
       body: JSON.stringify({ deskId, ...(workspaceId ? { workspaceId } : {}) }),
     }),
 
+  refreshProjectMap: (workspaceId?: string) =>
+    requestJson<{ sharedContext: SharedContextSnapshot }>('/api/context/refresh-map', {
+      method: 'POST',
+      body: JSON.stringify(workspaceId ? { workspaceId } : {}),
+    }),
+
   fetchNativeCodexSessions: (workspaceId?: string) => {
     const query = workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : '';
     return requestJson<{ sessions: NativeCodexSessionItem[] }>(`/api/codex/sessions${query}`);
