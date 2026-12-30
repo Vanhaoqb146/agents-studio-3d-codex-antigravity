@@ -5,7 +5,7 @@ import type { Group, Mesh } from 'three';
 import type { DeskCoordinates3D, DeskId, DeskLiveState } from '@agent-studio/shared';
 import { VISUAL_STATE_THEMES, type StudioThemeMode } from '../theme/visualTokens.ts';
 
-const HUB_CENTER: readonly [number, number, number] = [0, 0.02, -0.2];
+const HUB_CENTER: readonly [number, number, number] = [0, 0.02, 0.15];
 
 function createStudioSignTexture(isLight: boolean, anyBusy: boolean): CanvasTexture {
   const canvas = document.createElement('canvas');

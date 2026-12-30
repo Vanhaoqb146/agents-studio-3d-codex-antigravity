@@ -21,22 +21,22 @@ const CANONICAL_DESK_COORDS: Record<DeskId, DeskCoordinates3D> = {
     DEFAULT_DESK_DEFINITIONS.find((d) => d.id === 'agy-lead')?.coordinates ?? {
       x: -4.6,
       y: 0,
-      z: -0.95,
-      rotationY: 0.78,
+      z: 0.25,
+      rotationY: 0.92,
     },
   'codex-logic':
     DEFAULT_DESK_DEFINITIONS.find((d) => d.id === 'codex-logic')?.coordinates ?? {
       x: 4.6,
       y: 0,
-      z: -0.95,
-      rotationY: -0.78,
+      z: -2.05,
+      rotationY: -0.58,
     },
   'codex-qa':
     DEFAULT_DESK_DEFINITIONS.find((d) => d.id === 'codex-qa')?.coordinates ?? {
-      x: 0.0,
+      x: 3.45,
       y: 0,
-      z: 3.05,
-      rotationY: Math.PI,
+      z: 2.85,
+      rotationY: -2.38,
     },
 };
 
@@ -130,7 +130,7 @@ function DeskAnchorProjector({
       }
       const { x, y, z } = resolveDeskCoords(desk.definition.id);
       if (desk.definition.id === 'codex-qa') {
-        scratch.current.set(x, y + 1.85, z + 0.62).project(camera);
+        scratch.current.set(x + 0.15, y + 1.95, z + 0.45).project(camera);
       } else {
         scratch.current.set(x, y + 2.48, z - 0.25).project(camera);
       }
