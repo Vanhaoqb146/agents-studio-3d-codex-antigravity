@@ -173,6 +173,29 @@ describe('Antigravity NDJSON stream parser', () => {
     expect(toolEv?.streamKey).toBe('agy-tool-2');
     expect(toolEv?.mergeMode).toBe('replace');
 
+    const missingFileProbeEv = parseAntigravityStreamLine(
+      JSON.stringify({
+        event: 'step_update',
+        step_update: {
+          conversation_id: 'conv-live-01',
+          step_index: 20,
+          state: 'DONE',
+          step_type: 'tool',
+          tool_name: 'read_file',
+          tool_info: {
+            name: 'read_file',
+            parameters: { Path: 'D:\\repo\\missing.md' },
+            error: { message: 'file does not exist' },
+          },
+        },
+      }),
+    );
+    expect(missingFileProbeEv?.kind).toBe('read');
+    expect(missingFileProbeEv?.visualState).toBe('error');
+    expect(missingFileProbeEv?.summary).toContain('missing.md');
+    expect(missingFileProbeEv?.summary).toContain('file does not exist');
+    expect(missingFileProbeEv?.detail).toContain('file does not exist');
+
     const deltaEv = parseAntigravityStreamLine(
       JSON.stringify({
         event: 'step_update',

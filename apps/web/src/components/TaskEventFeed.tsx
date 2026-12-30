@@ -225,8 +225,13 @@ type FeedRenderSegment =
   | { readonly type: 'activity-group'; readonly collapsed: readonly TaskEventRecord[] };
 
 function isCollapsibleActivity(ev: TaskEventRecord): boolean {
-  if (ev.kind === 'message' || ev.kind === 'error') {
+  if (ev.kind === 'message') {
     return false;
+  }
+  if (ev.kind === 'error') {
+    // Collapse legacy mid-turn tool probe warnings (visualState === 'thinking'),
+    // while keeping real terminal errors ('error') and Zone Lock alerts ('waiting_approval') prominent.
+    return ev.visualState === 'thinking';
   }
   if (ev.kind === 'system' && !isInterruptNotice(ev)) {
     return false;

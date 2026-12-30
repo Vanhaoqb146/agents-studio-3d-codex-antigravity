@@ -280,20 +280,23 @@ export function parseAntigravityStreamLine(line: string): NormalizedTurnEvent | 
         }
       }
 
-      if (step.tool_info?.error?.message) {
-        return {
-          kind: 'error',
-          visualState: 'thinking',
-          summary: compact(`Lỗi công cụ ${toolName}: ${step.tool_info.error.message}`),
-          detail: step.tool_info.error.message,
-          ...(convId ? { sessionThreadId: convId } : {}),
-          ...(streamKey ? { streamKey, mergeMode: 'replace' as const } : {}),
-        };
-      }
-
       const detailParts: string[] = [];
       if (params) {
         detailParts.push(JSON.stringify(params, null, 2).slice(0, 1800));
+      }
+      if (step.tool_info?.error?.message) {
+        detailParts.push(`Lỗi bước công cụ: ${step.tool_info.error.message}`);
+        return {
+          kind: classified.kind,
+          visualState: 'error',
+          summary: compact(
+            `Không hoàn tất ${toolName}${hint ? `: ${hint}` : ''} — ${step.tool_info.error.message}`,
+            175,
+          ),
+          detail: detailParts.join('\n---\n'),
+          ...(convId ? { sessionThreadId: convId } : {}),
+          ...(streamKey ? { streamKey, mergeMode: 'replace' as const } : {}),
+        };
       }
       if (step.tool_info?.output) {
         detailParts.push(step.tool_info.output.slice(0, 2200));
