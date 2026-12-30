@@ -131,6 +131,34 @@ describe('HTTP Routes & Localhost Origin Guard', () => {
     });
     expect(mediaOk.statusCode).toBe(200);
     expect(mediaOk.headers['content-type']).toBe('image/png');
+    expect(mediaOk.headers['accept-ranges']).toBe('bytes');
+
+    // HTTP 206 Range streaming for video/media seeking
+    const rangeRes = await app.inject({
+      method: 'GET',
+      url: `/api/fs/media?path=${encodeURIComponent(samplePng)}`,
+      headers: { range: 'bytes=0-3' },
+    });
+    expect(rangeRes.statusCode).toBe(206);
+    expect(rangeRes.headers['content-range']).toBe('bytes 0-3/8');
+    expect(rangeRes.rawPayload.length).toBe(4);
+
+    // Text/Markdown preview endpoint reads .md safely and blocks binary/.env
+    const guideMd = path.join(tempDir, 'sub-project', 'GUIDE.md');
+    fs.writeFileSync(guideMd, '# Guide\nHello Studio', 'utf8');
+    const mdRes = await app.inject({
+      method: 'GET',
+      url: `/api/fs/read-text?path=${encodeURIComponent('GUIDE.md')}`,
+    });
+    expect(mdRes.statusCode).toBe(200);
+    expect(mdRes.json().isMarkdown).toBe(true);
+    expect(mdRes.json().content).toContain('# Guide');
+
+    const binaryBlocked = await app.inject({
+      method: 'GET',
+      url: `/api/fs/read-text?path=${encodeURIComponent(samplePng)}`,
+    });
+    expect(binaryBlocked.statusCode).toBe(403);
 
     // Relative path inside active workspace (sub-project) also resolves cleanly
     const relMediaOk = await app.inject({

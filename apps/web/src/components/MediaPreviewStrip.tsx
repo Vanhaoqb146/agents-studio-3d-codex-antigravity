@@ -1,12 +1,22 @@
 import { useState } from 'react';
-import { ExternalLink, FileSpreadsheet, FolderOpen, Image as ImageIcon } from 'lucide-react';
+import {
+  ExternalLink,
+  FileSpreadsheet,
+  Film,
+  FolderOpen,
+  Image as ImageIcon,
+  Maximize2,
+} from 'lucide-react';
 import { studioApi } from '../state/apiClient.ts';
 import { useStudioStore } from '../state/studioStore.ts';
 import type { StudioThemeMode } from '../theme/visualTokens.ts';
 
 const IMAGE_EXT_REGEX = /\.(?:png|jpe?g|webp|gif|bmp|svg)$/i;
-const DELIVERABLE_EXT_REGEX = /\.(?:pdf|xlsx?|docx?|pptx?|csv|html?|mp4|webm|zip)$/i;
-const CODE_EXT_REGEX = /\.(?:tsx?|jsx?|mjs|cjs|py|json|md|css|scss|toml|ya?ml|sql|ps1|cmd|sh)$/i;
+const VIDEO_EXT_REGEX = /\.(?:mp4|webm|ogg)$/i;
+const DELIVERABLE_EXT_REGEX = /\.(?:pdf|xlsx?|docx?|pptx?|csv|html?|zip)$/i;
+const DOCUMENT_PREVIEW_EXT_REGEX = /\.(?:md|markdown|txt|log)$/i;
+const CODE_EXT_REGEX =
+  /\.(?:tsx?|jsx?|mjs|cjs|py|json|md|markdown|txt|log|css|scss|toml|ya?ml|sql|ps1|cmd|bat|sh)$/i;
 
 export function stripFileAnchorAndDecode(rawHref: string): string {
   const withoutHash = rawHref.replace(/#L\d+(?:-L?\d+)?$/i, '').trim();
@@ -26,6 +36,14 @@ export function isImageFilePath(filePath: string): boolean {
   return IMAGE_EXT_REGEX.test(stripFileAnchorAndDecode(filePath));
 }
 
+export function isVideoFilePath(filePath: string): boolean {
+  return VIDEO_EXT_REGEX.test(stripFileAnchorAndDecode(filePath));
+}
+
+export function isDocumentPreviewPath(filePath: string): boolean {
+  return DOCUMENT_PREVIEW_EXT_REGEX.test(stripFileAnchorAndDecode(filePath));
+}
+
 export function isCodeFilePath(filePath: string): boolean {
   return CODE_EXT_REGEX.test(stripFileAnchorAndDecode(filePath));
 }
@@ -33,7 +51,7 @@ export function isCodeFilePath(filePath: string): boolean {
 interface DetectedArtifact {
   readonly path: string;
   readonly label: string;
-  readonly kind: 'image' | 'deliverable';
+  readonly kind: 'image' | 'video' | 'deliverable';
 }
 
 export function extractStandaloneArtifacts(
@@ -56,9 +74,11 @@ export function extractStandaloneArtifacts(
     }
     const kind = IMAGE_EXT_REGEX.test(cleanPath)
       ? 'image'
-      : DELIVERABLE_EXT_REGEX.test(cleanPath)
-        ? 'deliverable'
-        : null;
+      : VIDEO_EXT_REGEX.test(cleanPath)
+        ? 'video'
+        : DELIVERABLE_EXT_REGEX.test(cleanPath)
+          ? 'deliverable'
+          : null;
     if (!kind) {
       return;
     }
@@ -71,7 +91,7 @@ export function extractStandaloneArtifacts(
     });
   };
 
-  // 1. Markdown links [label](file:///... or local path) pointing to images or deliverables
+  // 1. Markdown links [label](file:///... or local path) pointing to images, videos or deliverables
   const strippedContent = content.replace(
     /!?\[([^\]\n]*)\]\(([^)\s]+)\)/g,
     (fullMatch, label: string, href: string) => {
@@ -88,7 +108,7 @@ export function extractStandaloneArtifacts(
 
   // 2. Bare Windows absolute paths outside Markdown links (e.g. C:\...\banner.png)
   const winPathRegex =
-    /[A-Za-z]:[\\/](?:[^\\/:*?"<>|\r\n`]+?[\\/])*[^\\/:*?"<>|\r\n`\s]+\.(?:png|jpe?g|webp|gif|svg|pdf|xlsx?|docx?|pptx?|csv|html?|mp4|webm|zip)/gi;
+    /[A-Za-z]:[\\/](?:[^\\/:*?"<>|\r\n`]+?[\\/])*[^\\/:*?"<>|\r\n`\s]+\.(?:png|jpe?g|webp|gif|svg|pdf|xlsx?|docx?|pptx?|csv|html?|mp4|webm|ogg|zip)/gi;
   let pathMatch: RegExpExecArray | null;
   while ((pathMatch = winPathRegex.exec(strippedContent)) !== null) {
     pushCandidate(pathMatch[0]);
@@ -107,6 +127,7 @@ export function InlineLocalImageCard({
   readonly themeMode: StudioThemeMode;
 }) {
   const openLocalFile = useStudioStore((s) => s.openLocalFile);
+  const openImageLightbox = useStudioStore((s) => s.openImageLightbox);
   const [failed, setFailed] = useState(false);
   const isLight = themeMode === 'daylight';
   const cleanPath = stripFileAnchorAndDecode(filePath);
@@ -127,9 +148,9 @@ export function InlineLocalImageCard({
         alt={caption || fileName}
         loading="lazy"
         onError={() => setFailed(true)}
-        onClick={() => void openLocalFile(cleanPath, 'open')}
-        className="max-h-80 w-auto max-w-full cursor-pointer object-contain mx-auto"
-        title="Bấm để mở ảnh kích thước gốc"
+        onClick={() => openImageLightbox(cleanPath, caption)}
+        className="max-h-80 w-auto max-w-full cursor-zoom-in object-contain mx-auto"
+        title="Bấm để phóng to trong Studio"
       />
       <div
         className={`flex flex-wrap items-center justify-between gap-2 border-t px-3 py-1.5 text-[11px] ${
@@ -143,11 +164,95 @@ export function InlineLocalImageCard({
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={() => void openLocalFile(cleanPath, 'open')}
+            onClick={() => openImageLightbox(cleanPath, caption)}
             className="inline-flex items-center gap-1 rounded-md bg-sky-600 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-sky-500 cursor-pointer"
           >
+            <Maximize2 className="h-3 w-3" />
+            Phóng to
+          </button>
+          <button
+            type="button"
+            onClick={() => void openLocalFile(cleanPath, 'open')}
+            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-bold cursor-pointer ${
+              isLight
+                ? 'border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                : 'border-slate-700 bg-slate-800 text-slate-200'
+            }`}
+            title="Mở bằng trình xem ảnh Windows"
+          >
             <ExternalLink className="h-3 w-3" />
-            Mở ảnh
+            Mở ngoài
+          </button>
+          <button
+            type="button"
+            onClick={() => void openLocalFile(cleanPath, 'reveal')}
+            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-bold cursor-pointer ${
+              isLight
+                ? 'border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                : 'border-slate-700 bg-slate-800 text-slate-200'
+            }`}
+          >
+            <FolderOpen className="h-3 w-3" />
+            Thư mục
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function InlineLocalVideoCard({
+  filePath,
+  label,
+  themeMode,
+}: {
+  readonly filePath: string;
+  readonly label?: string;
+  readonly themeMode: StudioThemeMode;
+}) {
+  const openLocalFile = useStudioStore((s) => s.openLocalFile);
+  const [failed, setFailed] = useState(false);
+  const isLight = themeMode === 'daylight';
+  const cleanPath = stripFileAnchorAndDecode(filePath);
+  const fileName = cleanPath.split(/[\\/]/).pop() || cleanPath;
+
+  return (
+    <div
+      className={`my-2 overflow-hidden rounded-xl border ${
+        isLight ? 'border-slate-200 bg-slate-50' : 'border-slate-700 bg-slate-950/70'
+      }`}
+    >
+      {!failed ? (
+        <video
+          src={studioApi.buildMediaPreviewUrl(cleanPath)}
+          controls
+          preload="metadata"
+          onError={() => setFailed(true)}
+          className="max-h-80 w-full bg-black object-contain"
+        />
+      ) : (
+        <div className="px-4 py-6 text-center text-xs text-slate-500">
+          Không phát trực tiếp được codec video này trên trình duyệt — hãy bấm{' '}
+          <strong>Mở trình phát ngoài</strong>.
+        </div>
+      )}
+      <div
+        className={`flex flex-wrap items-center justify-between gap-2 border-t px-3 py-1.5 text-[11px] ${
+          isLight ? 'border-slate-200 bg-white text-slate-600' : 'border-slate-800 text-slate-300'
+        }`}
+      >
+        <span className="inline-flex items-center gap-1 font-semibold truncate" title={cleanPath}>
+          <Film className="h-3.5 w-3.5 text-violet-600 shrink-0" />
+          {label && label !== fileName ? `${label} (${fileName})` : fileName}
+        </span>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => void openLocalFile(cleanPath, 'open')}
+            className="inline-flex items-center gap-1 rounded-md bg-violet-600 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-violet-500 cursor-pointer"
+          >
+            <ExternalLink className="h-3 w-3" />
+            Mở trình phát ngoài
           </button>
           <button
             type="button"
@@ -185,6 +290,7 @@ export function MediaPreviewStrip({
   }
 
   const images = artifacts.filter((a) => a.kind === 'image');
+  const videos = artifacts.filter((a) => a.kind === 'video');
   const deliverables = artifacts.filter((a) => a.kind === 'deliverable');
 
   return (
@@ -194,6 +300,15 @@ export function MediaPreviewStrip({
           key={img.path}
           filePath={img.path}
           caption={img.label}
+          themeMode={themeMode}
+        />
+      ))}
+
+      {videos.map((vid) => (
+        <InlineLocalVideoCard
+          key={vid.path}
+          filePath={vid.path}
+          label={vid.label}
           themeMode={themeMode}
         />
       ))}

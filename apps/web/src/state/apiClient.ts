@@ -18,6 +18,16 @@ import type {
   WorkspaceRecord,
 } from '@agent-studio/shared';
 
+export interface LocalTextPreviewResult {
+  readonly filePath: string;
+  readonly fileName: string;
+  readonly ext: string;
+  readonly isMarkdown: boolean;
+  readonly sizeBytes: number;
+  readonly truncated: boolean;
+  readonly content: string;
+}
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const hasBody = init?.body !== undefined;
   const response = await fetch(url, {
@@ -72,6 +82,9 @@ export const studioApi = {
 
   buildMediaPreviewUrl: (filePath: string) =>
     `/api/fs/media?path=${encodeURIComponent(filePath)}`,
+
+  readLocalTextFile: (filePath: string) =>
+    requestJson<LocalTextPreviewResult>(`/api/fs/read-text?path=${encodeURIComponent(filePath)}`),
 
   refreshHealth: () =>
     requestJson<{ runtimeHealth: RuntimeHealthReport }>('/api/health/refresh', {

@@ -9,6 +9,7 @@ import { browseLocalDirectories } from '../git/pathNormalizer.ts';
 import { openInExternalTarget } from '../process/editorLauncher.ts';
 import {
   LocalFileAccessDeniedError,
+  readSafeLocalTextFile,
   resolveSafeLocalMediaFile,
   triggerLocalFileAction,
 } from '../process/localFileGateway.ts';
@@ -141,11 +142,46 @@ export function registerHttpRoutes(app: FastifyInstance, orchestrator: StudioOrc
       referencedFileTexts: orchestrator.getReferencedTaskTexts(),
     });
     reply.header('Content-Type', resolved.mimeType);
+    reply.header('Accept-Ranges', 'bytes');
     reply.header('Cache-Control', 'no-cache');
     if (resolved.isSvg) {
       reply.header('Content-Security-Policy', 'sandbox');
     }
+
+    const rangeHeader = req.headers.range;
+    if (typeof rangeHeader === 'string' && resolved.sizeBytes > 0) {
+      const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
+      if (!match) {
+        reply.code(416);
+        reply.header('Content-Range', `bytes */${resolved.sizeBytes}`);
+        return { error: 'Invalid Range header' };
+      }
+      const start = match[1] ? Number(match[1]) : 0;
+      const requestedEnd = match[2] ? Number(match[2]) : resolved.sizeBytes - 1;
+      const end = Math.min(requestedEnd, resolved.sizeBytes - 1);
+      if (Number.isNaN(start) || Number.isNaN(end) || start > end || start >= resolved.sizeBytes) {
+        reply.code(416);
+        reply.header('Content-Range', `bytes */${resolved.sizeBytes}`);
+        return { error: 'Requested range not satisfiable' };
+      }
+      reply.code(206);
+      reply.header('Content-Range', `bytes ${start}-${end}/${resolved.sizeBytes}`);
+      reply.header('Content-Length', String(end - start + 1));
+      return reply.send(fs.createReadStream(resolved.filePath, { start, end }));
+    }
+
+    reply.header('Content-Length', String(resolved.sizeBytes));
     return reply.send(fs.createReadStream(resolved.filePath));
+  });
+
+  app.get('/api/fs/read-text', async (req) => {
+    const query = z.object({ path: z.string().min(1) }).parse(req.query);
+    const activePath = orchestrator.getSnapshot().activeWorkspace?.path ?? null;
+    return readSafeLocalTextFile(query.path, {
+      allowedWorkspaceRoots: orchestrator.getAllowedWorkspaceRoots(),
+      activeWorkspacePath: activePath,
+      referencedFileTexts: orchestrator.getReferencedTaskTexts(),
+    });
   });
 
   app.post('/api/fs/file-action', async (req) => {

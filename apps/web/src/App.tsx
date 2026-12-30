@@ -9,6 +9,7 @@ import { DeskControlDrawer } from './components/DeskControlDrawer.tsx';
 import { TaskAssignModal } from './components/TaskAssignModal.tsx';
 import { WorkspacePickerModal } from './components/WorkspacePickerModal.tsx';
 import { SharedContextDrawer } from './components/SharedContextDrawer.tsx';
+import { RichPreviewModal } from './components/RichPreviewModal.tsx';
 import { useStudioStore } from './state/studioStore.ts';
 
 export function App() {
@@ -26,6 +27,8 @@ export function App() {
   const isAssignModalOpen = useStudioStore((s) => s.isAssignModalOpen);
   const isWorkspacePickerOpen = useStudioStore((s) => s.isWorkspacePickerOpen);
   const isContextDrawerOpen = useStudioStore((s) => s.isContextDrawerOpen);
+  const previewModal = useStudioStore((s) => s.previewModal);
+  const closePreviewModal = useStudioStore((s) => s.closePreviewModal);
   const bannerMessage = useStudioStore((s) => s.bannerMessage);
   const setBanner = useStudioStore((s) => s.setBanner);
 
@@ -47,7 +50,9 @@ export function App() {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (isContextDrawerOpen) {
+        if (previewModal) {
+          closePreviewModal();
+        } else if (isContextDrawerOpen) {
           toggleContextDrawer(false);
         } else if (isWorkspacePickerOpen) {
           closeWorkspacePicker();
@@ -74,6 +79,8 @@ export function App() {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
+    previewModal,
+    closePreviewModal,
     isContextDrawerOpen,
     isWorkspacePickerOpen,
     isAssignModalOpen,
@@ -113,6 +120,7 @@ export function App() {
       <TaskAssignModal />
       <WorkspacePickerModal />
       <SharedContextDrawer />
+      <RichPreviewModal />
 
       {bannerMessage && (
         <div

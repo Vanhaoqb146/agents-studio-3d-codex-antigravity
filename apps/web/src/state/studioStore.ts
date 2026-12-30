@@ -31,6 +31,11 @@ import type { StudioThemeMode } from '../theme/visualTokens.ts';
 
 export type StudioViewMode = '3d' | 'split';
 
+export type StudioPreviewModal =
+  | { readonly kind: 'image'; readonly filePath: string; readonly caption?: string }
+  | { readonly kind: 'document'; readonly filePath: string }
+  | null;
+
 interface StudioUiStore {
   connected: boolean;
   tabWorkspaceId: string | null;
@@ -56,6 +61,7 @@ interface StudioUiStore {
   isAssignModalOpen: boolean;
   isWorkspacePickerOpen: boolean;
   isContextDrawerOpen: boolean;
+  previewModal: StudioPreviewModal;
   pickingNativeFolder: boolean;
   gpuSaverMode: boolean;
   cameraResetTick: number;
@@ -77,6 +83,9 @@ interface StudioUiStore {
   openWorkspacePicker: () => void;
   closeWorkspacePicker: () => void;
   toggleContextDrawer: (open?: boolean) => void;
+  openImageLightbox: (filePath: string, caption?: string) => void;
+  openDocumentPreview: (filePath: string) => void;
+  closePreviewModal: () => void;
   toggleGpuSaver: () => void;
   resetCamera: () => void;
   setBanner: (banner: { kind: 'info' | 'error' | 'success'; text: string } | null) => void;
@@ -154,6 +163,7 @@ export const useStudioStore = create<StudioUiStore>((set, get) => ({
   isAssignModalOpen: false,
   isWorkspacePickerOpen: false,
   isContextDrawerOpen: false,
+  previewModal: null,
   pickingNativeFolder: false,
   gpuSaverMode: false,
   cameraResetTick: 0,
@@ -246,6 +256,11 @@ export const useStudioStore = create<StudioUiStore>((set, get) => ({
   closeWorkspacePicker: () => set({ isWorkspacePickerOpen: false }),
   toggleContextDrawer: (open) =>
     set((s) => ({ isContextDrawerOpen: open ?? !s.isContextDrawerOpen })),
+  openImageLightbox: (filePath, caption) =>
+    set({ previewModal: { kind: 'image', filePath, caption } }),
+  openDocumentPreview: (filePath) =>
+    set({ previewModal: { kind: 'document', filePath } }),
+  closePreviewModal: () => set({ previewModal: null }),
   toggleGpuSaver: () => set((s) => ({ gpuSaverMode: !s.gpuSaverMode })),
   resetCamera: () => set((s) => ({ cameraResetTick: s.cameraResetTick + 1, selectedDeskId: null })),
   setBanner: (banner) => set({ bannerMessage: banner }),

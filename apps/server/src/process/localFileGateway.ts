@@ -22,8 +22,39 @@ const PREVIEW_MIME_BY_EXT: Readonly<Record<string, string>> = {
   '.svg': 'image/svg+xml',
   '.mp4': 'video/mp4',
   '.webm': 'video/webm',
+  '.ogg': 'video/ogg',
   '.pdf': 'application/pdf',
 };
+
+const TEXT_PREVIEW_EXTS = new Set([
+  '.md',
+  '.markdown',
+  '.txt',
+  '.log',
+  '.json',
+  '.ts',
+  '.tsx',
+  '.js',
+  '.jsx',
+  '.mjs',
+  '.cjs',
+  '.py',
+  '.css',
+  '.scss',
+  '.html',
+  '.htm',
+  '.yml',
+  '.yaml',
+  '.toml',
+  '.sql',
+  '.sh',
+  '.ps1',
+  '.bat',
+  '.cmd',
+  '.csv',
+]);
+
+const MAX_TEXT_PREVIEW_BYTES = 512 * 1024;
 
 const SENSITIVE_FILE_PATTERNS: readonly RegExp[] = [
   /^\.env(?:\..+)?$/i,
@@ -189,18 +220,70 @@ export function resolveSafeLocalMediaFile(
     referencedFileTexts?: readonly string[];
     geminiRootOverride?: string;
   },
-): { filePath: string; mimeType: string; isSvg: boolean } {
+): { filePath: string; mimeType: string; isSvg: boolean; sizeBytes: number } {
   const realPath = assertSafeLocalFileAccess(rawInput, options);
   const ext = path.extname(realPath).toLowerCase();
   const mimeType = PREVIEW_MIME_BY_EXT[ext];
   if (!mimeType) {
     throw new LocalFileAccessDeniedError(`Định dạng "${ext || 'unknown'}" không hỗ trợ xem trực tiếp.`);
   }
+  const sizeBytes = fs.statSync(realPath).size;
   return {
     filePath: realPath,
     mimeType,
     isSvg: ext === '.svg',
+    sizeBytes,
   };
+}
+
+export function readSafeLocalTextFile(
+  rawInput: string,
+  options: {
+    allowedWorkspaceRoots: readonly string[];
+    activeWorkspacePath?: string | null;
+    referencedFileTexts?: readonly string[];
+    geminiRootOverride?: string;
+  },
+): {
+  filePath: string;
+  fileName: string;
+  ext: string;
+  isMarkdown: boolean;
+  sizeBytes: number;
+  truncated: boolean;
+  content: string;
+} {
+  const realPath = assertSafeLocalFileAccess(rawInput, options);
+  const ext = path.extname(realPath).toLowerCase();
+  if (!TEXT_PREVIEW_EXTS.has(ext)) {
+    throw new LocalFileAccessDeniedError(
+      `Định dạng "${ext || 'unknown'}" không phải file văn bản/Markdown hỗ trợ đọc trực tiếp.`,
+    );
+  }
+
+  const stat = fs.statSync(realPath);
+  const bytesToRead = Math.min(stat.size, MAX_TEXT_PREVIEW_BYTES);
+  const fd = fs.openSync(realPath, 'r');
+  try {
+    const buffer = Buffer.alloc(bytesToRead);
+    if (bytesToRead > 0) {
+      fs.readSync(fd, buffer, 0, bytesToRead, 0);
+    }
+    if (buffer.includes(0)) {
+      throw new LocalFileAccessDeniedError('File chứa dữ liệu nhị phân, không thể đọc dạng văn bản.');
+    }
+    return {
+      filePath: realPath,
+      fileName: path.basename(realPath),
+      ext,
+      isMarkdown: ext === '.md' || ext === '.markdown',
+      sizeBytes: stat.size,
+      truncated: stat.size > MAX_TEXT_PREVIEW_BYTES,
+      content: buffer.toString('utf8'),
+    };
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 export function triggerLocalFileAction(

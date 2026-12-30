@@ -1,11 +1,13 @@
 import type { ReactNode } from 'react';
-import { FolderOpen } from 'lucide-react';
+import { Eye, FolderOpen } from 'lucide-react';
 import { useStudioStore } from '../state/studioStore.ts';
 import type { StudioThemeMode } from '../theme/visualTokens.ts';
 import {
   InlineLocalImageCard,
   MediaPreviewStrip,
   isCodeFilePath,
+  isDocumentPreviewPath,
+  isImageFilePath,
   stripFileAnchorAndDecode,
 } from './MediaPreviewStrip.tsx';
 import { parseMarkdownBlocks } from './markdownParser.ts';
@@ -15,6 +17,8 @@ function renderInlineMarkdown(
   isLight: boolean,
   themeMode: StudioThemeMode,
   onFileAction: (filePath: string, action: 'open' | 'reveal' | 'vscode') => void,
+  onOpenDocumentPreview: (filePath: string) => void,
+  onOpenImageLightbox: (filePath: string, caption?: string) => void,
   renderedInlineImages: Set<string>,
 ): ReactNode[] {
   const nodes: ReactNode[] = [];
@@ -82,6 +86,8 @@ function renderInlineMarkdown(
             isLight,
             themeMode,
             onFileAction,
+            onOpenDocumentPreview,
+            onOpenImageLightbox,
             renderedInlineImages,
           )}
         </strong>,
@@ -94,6 +100,8 @@ function renderInlineMarkdown(
             isLight,
             themeMode,
             onFileAction,
+            onOpenDocumentPreview,
+            onOpenImageLightbox,
             renderedInlineImages,
           )}
         </em>,
@@ -107,7 +115,18 @@ function renderInlineMarkdown(
           href.toLowerCase().startsWith('http://') || href.toLowerCase().startsWith('https://');
         if (!isWebUrl) {
           const cleanLocal = stripFileAnchorAndDecode(href);
-          const primaryAction = isCodeFilePath(cleanLocal) ? 'vscode' : 'open';
+          const isDocPreview = isDocumentPreviewPath(cleanLocal);
+          const isImg = isImageFilePath(cleanLocal);
+          const isCode = isCodeFilePath(cleanLocal);
+          const handlePrimaryClick = () => {
+            if (isDocPreview) {
+              onOpenDocumentPreview(cleanLocal);
+            } else if (isImg) {
+              onOpenImageLightbox(cleanLocal, label);
+            } else {
+              onFileAction(cleanLocal, isCode ? 'vscode' : 'open');
+            }
+          };
           nodes.push(
             <span
               key={`f-${keyIdx++}`}
@@ -119,12 +138,28 @@ function renderInlineMarkdown(
             >
               <button
                 type="button"
-                onClick={() => onFileAction(cleanLocal, primaryAction)}
-                title={`Bấm để mở: ${cleanLocal}`}
+                onClick={handlePrimaryClick}
+                title={
+                  isDocPreview
+                    ? `Xem tài liệu trong Studio: ${cleanLocal}`
+                    : isImg
+                      ? `Phóng to ảnh: ${cleanLocal}`
+                      : `Bấm để mở: ${cleanLocal}`
+                }
                 className="hover:underline cursor-pointer"
               >
                 {label}
               </button>
+              {isCode && !isDocPreview && (
+                <button
+                  type="button"
+                  onClick={() => onOpenDocumentPreview(cleanLocal)}
+                  title="Xem nhanh nội dung file trong Studio"
+                  className="opacity-70 hover:opacity-100 cursor-pointer"
+                >
+                  <Eye className="h-3 w-3" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => onFileAction(cleanLocal, 'reveal')}
@@ -170,12 +205,24 @@ export function ChatMarkdown({
   readonly themeMode: StudioThemeMode;
 }) {
   const openLocalFile = useStudioStore((s) => s.openLocalFile);
+  const openDocumentPreview = useStudioStore((s) => s.openDocumentPreview);
+  const openImageLightbox = useStudioStore((s) => s.openImageLightbox);
   const isLight = themeMode === 'daylight';
   const blocks = parseMarkdownBlocks(content);
   const renderedInlineImages = new Set<string>();
   const handleFileAction = (filePath: string, action: 'open' | 'reveal' | 'vscode') => {
     void openLocalFile(filePath, action);
   };
+  const inline = (text: string) =>
+    renderInlineMarkdown(
+      text,
+      isLight,
+      themeMode,
+      handleFileAction,
+      openDocumentPreview,
+      openImageLightbox,
+      renderedInlineImages,
+    );
 
   return (
     <div className="space-y-2 text-[13px] leading-relaxed break-words">
@@ -207,13 +254,7 @@ export function ChatMarkdown({
             block.level <= 2 ? 'text-sm font-extrabold pt-1' : 'text-[13px] font-bold pt-0.5';
           return (
             <div key={idx} className={sizeClass}>
-              {renderInlineMarkdown(
-                block.text,
-                isLight,
-                themeMode,
-                handleFileAction,
-                renderedInlineImages,
-              )}
+              {inline(block.text)}
             </div>
           );
         }
@@ -242,13 +283,7 @@ export function ChatMarkdown({
               {block.lines.map((ln, lnIdx) => (
                 <span key={lnIdx}>
                   {lnIdx > 0 && <br />}
-                  {renderInlineMarkdown(
-                    ln,
-                    isLight,
-                    themeMode,
-                    handleFileAction,
-                    renderedInlineImages,
-                  )}
+                  {inline(ln)}
                 </span>
               ))}
             </blockquote>
@@ -291,13 +326,7 @@ export function ChatMarkdown({
                               : ''
                           }`}
                         >
-                          {renderInlineMarkdown(
-                            header,
-                            isLight,
-                            themeMode,
-                            handleFileAction,
-                            renderedInlineImages,
-                          )}
+                          {inline(header)}
                         </th>
                       );
                     })}
@@ -332,13 +361,7 @@ export function ChatMarkdown({
                                 : ''
                             }`}
                           >
-                            {renderInlineMarkdown(
-                              cell,
-                              isLight,
-                              themeMode,
-                              handleFileAction,
-                              renderedInlineImages,
-                            )}
+                            {inline(cell)}
                           </td>
                         );
                       })}
@@ -355,13 +378,7 @@ export function ChatMarkdown({
             <ul key={idx} className="list-disc space-y-1 pl-5">
               {block.items.map((item, itemIdx) => (
                 <li key={itemIdx}>
-                  {renderInlineMarkdown(
-                    item,
-                    isLight,
-                    themeMode,
-                    handleFileAction,
-                    renderedInlineImages,
-                  )}
+                  {inline(item)}
                 </li>
               ))}
             </ul>
@@ -373,13 +390,7 @@ export function ChatMarkdown({
             <ol key={idx} className="list-decimal space-y-1 pl-5">
               {block.items.map((item, itemIdx) => (
                 <li key={itemIdx}>
-                  {renderInlineMarkdown(
-                    item,
-                    isLight,
-                    themeMode,
-                    handleFileAction,
-                    renderedInlineImages,
-                  )}
+                  {inline(item)}
                 </li>
               ))}
             </ol>
@@ -391,13 +402,7 @@ export function ChatMarkdown({
             {block.lines.map((ln, lnIdx) => (
               <span key={lnIdx}>
                 {lnIdx > 0 && <br />}
-                {renderInlineMarkdown(
-                  ln,
-                  isLight,
-                  themeMode,
-                  handleFileAction,
-                  renderedInlineImages,
-                )}
+                {inline(ln)}
               </span>
             ))}
           </div>
