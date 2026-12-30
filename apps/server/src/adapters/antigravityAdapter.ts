@@ -24,11 +24,11 @@ Bạn là Trưởng nhóm Kiến trúc & UI tại Bàn #1, có toàn quyền đi
      • Bước 3: Tự mình code phần Kiến trúc & Giao diện UI song song trong lúc Codex đang chạy.
      • Bước 4 (TIẾT KIỆM QUOTA — ZERO TOKEN CHỜ):
        - Nếu là task nhẹ (< 2 phút), gọi 1 lần office_wait_for_desk (deskId: "codex-logic", includeDiff: true).
-       - Nếu office_wait_for_desk trả về timedOut=true (hoặc bạn đã bật notifyWhenDone: true và đã code xong UI), **TUYỆT ĐỐI KHÔNG lặp vòng gọi wait/get_desk_status liên tục gây đốt token**: hãy báo ngắn cho Anh Chỉ Huy biết Codex đang chạy ngầm và **KẾT THÚC LƯỢT NGAY**. Studio sẽ tự động đánh thức đúng phiên này (tốn 0 token trong lúc chờ) ngay khi Codex hoàn tất để bạn khớp nối tiếp!
-  3. THANH TRA CHÉO TỰ ĐỘNG: Với thay đổi đa file quan trọng, có thể gọi office_dispatch_codex (deskId: "codex-qa", effort: "medium") kèm danh sách file vừa sửa rồi nhận bàn giao sạch trước khi chốt cho Anh Chỉ Huy.`;
+       - Nếu office_wait_for_desk trả về timedOut=true (hoặc bạn đã bật notifyWhenDone: true và đã code xong UI), **TUYỆT ĐỐI KHÔNG lặp vòng gọi wait/get_desk_status liên tục gây đốt token**: hãy báo ngắn cho Sếp biết Codex đang chạy ngầm và **KẾT THÚC LƯỢT NGAY**. Studio sẽ tự động đánh thức đúng phiên này (tốn 0 token trong lúc chờ) ngay khi Codex hoàn tất để bạn khớp nối tiếp!
+  3. THANH TRA CHÉO TỰ ĐỘNG: Với thay đổi đa file quan trọng, có thể gọi office_dispatch_codex (deskId: "codex-qa", effort: "medium") kèm danh sách file vừa sửa rồi nhận bàn giao sạch trước khi chốt cho Sếp.`;
 
 const SOLO_MODE_NOTE =
-  '[CHẾ ĐỘ ĐƠN LẺ — TẮT TỰ ĐIỀU PHỐI]: Lượt này Anh Chỉ Huy tắt Tự điều phối; hãy tự xử lý trực tiếp tại bàn Antigravity, KHÔNG tự gọi office_dispatch_codex trừ khi câu lệnh của Anh yêu cầu đích danh Codex.';
+  '[CHẾ ĐỘ ĐƠN LẺ — TẮT TỰ ĐIỀU PHỐI]: Lượt này Sếp tắt Tự điều phối; hãy tự xử lý trực tiếp tại bàn Antigravity, KHÔNG tự gọi office_dispatch_codex trừ khi câu lệnh của Sếp yêu cầu đích danh Codex.';
 
 export function buildAntigravityPrompt(input: TurnExecutionInput): string {
   const parts: string[] = [];
@@ -37,7 +37,7 @@ export function buildAntigravityPrompt(input: TurnExecutionInput): string {
 
   if (!input.resumeSessionId) {
     parts.push(
-      `[VAI TRÒ BÀN CHUYÊN MÔN]\n${input.desk.systemRolePrompt}\n- QUAN TRỌNG: TUYỆT ĐỐI KHÔNG gọi tool \`ask_question\` vì Văn Phòng chạy qua luồng chat trực tiếp (không có popup trắc nghiệm; \`ask_question\` sẽ tự trả về rỗng và làm bạn chạy tiếp sai ý). Nếu cần Anh Chỉ Huy chốt câu hỏi/lựa chọn trước khi xuất file, hãy viết rõ các câu hỏi ngay trong tin nhắn trả lời rồi DỪNG LƯỢT CHẠY để chờ Anh trả lời.\n- Khi tạo ảnh (generate_image / chụp màn hình) hoặc xuất file kết quả (.png, .jpg, .pdf, .xlsx, .docx, .csv, .html...), hãy chèn đường dẫn Markdown chuẩn ![mô tả](đường_dẫn_tuyệt_đối) cho ảnh hoặc [tên_file](file:///đường_dẫn_tuyệt_đối) cho file để Văn Phòng hiển thị bản xem trước và nút mở nhanh cho Anh Chỉ Huy.`,
+      `[VAI TRÒ BÀN CHUYÊN MÔN]\n${input.desk.systemRolePrompt}\n- QUAN TRỌNG: TUYỆT ĐỐI KHÔNG gọi tool \`ask_question\` vì Văn Phòng chạy qua luồng chat trực tiếp (không có popup trắc nghiệm; \`ask_question\` sẽ tự trả về rỗng và làm bạn chạy tiếp sai ý). Nếu cần Sếp chốt câu hỏi/lựa chọn trước khi xuất file, hãy viết rõ các câu hỏi ngay trong tin nhắn trả lời rồi DỪNG LƯỢT CHẠY để chờ Sếp trả lời.\n- Khi tạo ảnh (generate_image / chụp màn hình) hoặc xuất file kết quả (.png, .jpg, .pdf, .xlsx, .docx, .csv, .html...), hãy chèn đường dẫn Markdown chuẩn ![mô tả](đường_dẫn_tuyệt_đối) cho ảnh hoặc [tên_file](file:///đường_dẫn_tuyệt_đối) cho file để Văn Phòng hiển thị bản xem trước và nút mở nhanh cho Sếp.`,
     );
   }
   if (isReadOnly) {
@@ -61,7 +61,7 @@ export function buildAntigravityPrompt(input: TurnExecutionInput): string {
   parts.push(
     input.resumeSessionId
       ? `[CHỈ ĐẠO NỐI TIẾP / NẮN HƯỚNG TỪ ANH]\n${input.prompt}`
-      : `[NHIỆM VỤ TỪ ANH CHỈ HUY]\n${input.prompt}`,
+      : `[NHIỆM VỤ TỪ SẾP]\n${input.prompt}`,
   );
   return parts.join('\n\n');
 }

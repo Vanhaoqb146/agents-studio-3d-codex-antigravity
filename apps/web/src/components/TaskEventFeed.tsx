@@ -11,7 +11,7 @@ const KIND_STYLE_LIGHT: Record<TaskEventRecord['kind'], { badge: string; label: 
   command: { badge: 'bg-teal-100 text-teal-800', label: 'CHẠY LỆNH' },
   message: { badge: 'bg-emerald-100 text-emerald-800', label: 'TRẢ LỜI' },
   error: { badge: 'bg-rose-100 text-rose-800', label: 'CẢNH BÁO' },
-  system: { badge: 'bg-indigo-100 text-indigo-800', label: 'ANH CHỈ HUY' },
+  system: { badge: 'bg-indigo-100 text-indigo-800', label: 'SẾP' },
 };
 
 const KIND_STYLE_DARK: Record<TaskEventRecord['kind'], { badge: string; label: string }> = {
@@ -22,7 +22,7 @@ const KIND_STYLE_DARK: Record<TaskEventRecord['kind'], { badge: string; label: s
   command: { badge: 'bg-teal-950 text-teal-300', label: 'CHẠY LỆNH' },
   message: { badge: 'bg-emerald-950 text-emerald-300', label: 'TRẢ LỜI' },
   error: { badge: 'bg-rose-950 text-rose-300', label: 'CẢNH BÁO' },
-  system: { badge: 'bg-indigo-950 text-indigo-300', label: 'ANH CHỈ HUY' },
+  system: { badge: 'bg-indigo-950 text-indigo-300', label: 'SẾP' },
 };
 
 function isInterruptNotice(ev: TaskEventRecord): boolean {
@@ -321,7 +321,7 @@ export function TaskEventFeed({
         const ev = seg.event;
         const isLast = seg.isLast;
 
-        // 1. User message bubble (Anh Chỉ Huy)
+        // 1. User message bubble (Sếp)
         if (ev.kind === 'system' && !isInterruptNotice(ev)) {
           const userText = unwrapLegacySteerPrompt(ev);
           return (
@@ -339,7 +339,7 @@ export function TaskEventFeed({
                     isLight ? 'bg-sky-200/80 text-sky-900' : 'bg-sky-900 text-sky-200'
                   }`}
                 >
-                  ANH CHỈ HUY
+                  SẾP
                 </span>
                 <span className="text-[10px] text-slate-500">
                   {new Date(ev.createdAt).toLocaleTimeString('vi-VN')}

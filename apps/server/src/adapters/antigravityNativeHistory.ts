@@ -17,6 +17,7 @@ export type AntigravityResumeResolution =
 
 const ROLE_PROMPT_MARKERS = [
   '[CHỈ ĐẠO NỐI TIẾP / NẮN HƯỚNG TỪ ANH]',
+  '[NHIỆM VỤ TỪ SẾP]',
   '[NHIỆM VỤ TỪ ANH CHỈ HUY]',
 ] as const;
 
@@ -222,7 +223,7 @@ function parseDialogueEntriesFromText(
 function buildDesktopHandoffTranscript(transcriptPath: string, convId: string): string {
   const header = [
     `[NGỮ CẢNH KẾ THỪA TỪ PHIÊN ANTIGRAVITY DESKTOP APP (${convId})]`,
-    `(Ghi chú hệ thống: Phiên ${convId} đang lưu trên Antigravity Desktop App. Dưới đây là lịch sử trao đổi gần nhất của Anh Chỉ Huy trên App để bạn nắm trọn mạch việc và làm tiếp ngay tại Văn Phòng; từ lượt sau trên Văn Phòng sẽ tự động nối tiếp trực tiếp trên phiên CLI mới.)`,
+    `(Ghi chú hệ thống: Phiên ${convId} đang lưu trên Antigravity Desktop App. Dưới đây là lịch sử trao đổi gần nhất của Sếp trên App để bạn nắm trọn mạch việc và làm tiếp ngay tại Văn Phòng; từ lượt sau trên Văn Phòng sẽ tự động nối tiếp trực tiếp trên phiên CLI mới.)`,
   ].join('\n');
 
   try {
@@ -242,11 +243,11 @@ function buildDesktopHandoffTranscript(transcriptPath: string, convId: string): 
       openingGoal &&
       !recentEntries.some((e) => e.role === 'user' && e.text === openingGoal.text)
     ) {
-      lines.push(`[Mục tiêu mở đầu của Anh Chỉ Huy]: ${openingGoal.text}`);
+      lines.push(`[Mục tiêu mở đầu của Sếp]: ${openingGoal.text}`);
     }
 
     for (const entry of recentEntries) {
-      const label = entry.role === 'user' ? '[Anh Chỉ Huy]' : '[Antigravity App]';
+      const label = entry.role === 'user' ? '[Sếp]' : '[Antigravity App]';
       lines.push(`${label}: ${entry.text}`);
     }
     lines.push('---');

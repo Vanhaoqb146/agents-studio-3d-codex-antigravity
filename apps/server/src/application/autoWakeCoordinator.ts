@@ -102,7 +102,7 @@ export class AutoWakeCoordinator {
           : null,
         settledTask.errorMessage ? `Lỗi ghi nhận:\n${settledTask.errorMessage}` : null,
         changedList ? `File thay đổi:\n${changedList}` : null,
-        `Hãy đọc nhanh các thay đổi liên quan nếu cần, khớp nối với phần của bạn và báo cáo kết quả cho Anh Chỉ Huy.`,
+        `Hãy đọc nhanh các thay đổi liên quan nếu cần, khớp nối với phần của bạn và báo cáo kết quả cho Sếp.`,
       ]
         .filter((part): part is string => Boolean(part))
         .join('\n\n');
