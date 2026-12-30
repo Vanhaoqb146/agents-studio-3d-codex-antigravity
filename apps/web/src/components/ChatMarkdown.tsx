@@ -23,7 +23,7 @@ function renderInlineMarkdown(
 ): ReactNode[] {
   const nodes: ReactNode[] = [];
   const tokenRegex =
-    /(!\[[^\]\n]*\]\([^)\s]+\)|<br\s*\/?>|`[^`\n]+`|\*\*[^*\n]+?\*\*|\*(?!\s)[^*\n]*?(?<!\s)\*|\[[^\]\n]+\]\([^)\s]+\))/gi;
+    /(!\[[^\]\n]*\]\([^)\r\n]+\)|<br\s*\/?>|`[^`\n]+`|\*\*[^*\n]+?\*\*|\*(?!\s)[^*\n]*?(?<!\s)\*|\[[^\]\n]+\]\([^)\r\n]+\))/gi;
 
   let lastIndex = 0;
   let match: RegExpExecArray | null;
@@ -36,10 +36,10 @@ function renderInlineMarkdown(
     const token = match[0];
 
     if (token.startsWith('![')) {
-      const imgMatch = /^!\[([^\]\n]*)\]\(([^)\s]+)\)$/.exec(token);
+      const imgMatch = /^!\[([^\]\n]*)\]\(([^)\r\n]+)\)$/.exec(token);
       if (imgMatch) {
         const alt = imgMatch[1] ?? '';
-        const src = imgMatch[2] ?? '';
+        const src = (imgMatch[2] ?? '').trim().replace(/^<|>$/g, '');
         if (src.toLowerCase().startsWith('http://') || src.toLowerCase().startsWith('https://')) {
           nodes.push(
             <img
@@ -107,10 +107,10 @@ function renderInlineMarkdown(
         </em>,
       );
     } else if (token.startsWith('[')) {
-      const linkMatch = /^\[([^\]\n]+)\]\(([^)\s]+)\)$/.exec(token);
+      const linkMatch = /^\[([^\]\n]+)\]\(([^)\r\n]+)\)$/.exec(token);
       if (linkMatch) {
         const label = linkMatch[1] ?? token;
-        const href = linkMatch[2] ?? '';
+        const href = (linkMatch[2] ?? '').trim().replace(/^<|>$/g, '');
         const isWebUrl =
           href.toLowerCase().startsWith('http://') || href.toLowerCase().startsWith('https://');
         if (!isWebUrl) {

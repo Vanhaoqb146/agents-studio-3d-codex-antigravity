@@ -83,7 +83,7 @@ function normalizeForPrefixCheck(targetPath: string): string {
 
 export function extractReferencedFilePathsFromTexts(texts: readonly string[]): Set<string> {
   const found = new Set<string>();
-  const fileUrlRegex = /file:\/\/\/?([^)\s"'<>`#]+)/gi;
+  const fileUrlRegex = /file:\/\/\/?([^)"'<>`#\r\n]+)/gi;
   const winAbsRegex = /[A-Za-z]:[\\/](?:[^\\/:*?"<>|\r\n`]+?[\\/])*[^\\/:*?"<>|\r\n`]+/g;
 
   for (const raw of texts) {
@@ -93,7 +93,8 @@ export function extractReferencedFilePathsFromTexts(texts: readonly string[]): S
     let m: RegExpExecArray | null;
     while ((m = fileUrlRegex.exec(raw)) !== null) {
       try {
-        const candidate = resolveCandidateLocalPath(`file:///${m[1]}`);
+        const cleanSegment = m[1]!.replace(/[.,;:!?)]+$/, '').trim();
+        const candidate = resolveCandidateLocalPath(`file:///${cleanSegment}`);
         found.add(normalizeForPrefixCheck(candidate));
       } catch {
         // Ignore unresolvable URI

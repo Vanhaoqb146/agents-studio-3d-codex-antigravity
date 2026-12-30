@@ -14,6 +14,14 @@ import {
   parseTableAlignments,
   splitTableRowCells,
 } from '../../web/src/components/markdownParser.ts';
+import {
+  extractStandaloneArtifacts,
+  stripFileAnchorAndDecode,
+} from '../../web/src/components/MediaPreviewStrip.tsx';
+import {
+  extractReferencedFilePathsFromTexts,
+  resolveCandidateLocalPath,
+} from '../src/process/localFileGateway.ts';
 
 describe('Markdown GFM table & block parser', () => {
   it('parses GFM tables with alignments, <br>, italics, and escaped/code pipes', () => {
@@ -51,6 +59,30 @@ describe('Markdown GFM table & block parser', () => {
   it('does not confuse normal piped text without separator row as a table', () => {
     const blocks = parseMarkdownBlocks('A | B\nDòng bình thường');
     expect(blocks).toEqual([{ type: 'paragraph', lines: ['A | B', 'Dòng bình thường'] }]);
+  });
+
+  it('supports unencoded spaces in local file:/// links, media paths, and task references', () => {
+    const mdSample = [
+      'Mở [guide.md](file:///D:/Projects/My Folder/docs/guide.md) để xem.',
+      'Ảnh [preview.png](file:///D:/Projects/My Folder/assets/preview.png) và video [demo.mp4](<file:///D:/Projects/My Folder/demo.mp4>).',
+    ].join('\n');
+
+    expect(stripFileAnchorAndDecode('<file:///D:/Projects/My Folder/docs/guide.md#L10-L20>')).toBe(
+      'D:\\Projects\\My Folder\\docs\\guide.md',
+    );
+
+    const artifacts = extractStandaloneArtifacts(mdSample, new Set());
+    expect(artifacts.map((a) => ({ kind: a.kind, path: a.path }))).toEqual([
+      { kind: 'image', path: 'D:\\Projects\\My Folder\\assets\\preview.png' },
+      { kind: 'video', path: 'D:\\Projects\\My Folder\\demo.mp4' },
+    ]);
+
+    expect(resolveCandidateLocalPath('file:///D:/Projects/My Folder/docs/guide.md')).toBe(
+      'D:\\Projects\\My Folder\\docs\\guide.md',
+    );
+    const refs = extractReferencedFilePathsFromTexts([mdSample]);
+    expect(refs.has('d:\\projects\\my folder\\docs\\guide.md')).toBe(true);
+    expect(refs.has('d:\\projects\\my folder\\assets\\preview.png')).toBe(true);
   });
 });
 

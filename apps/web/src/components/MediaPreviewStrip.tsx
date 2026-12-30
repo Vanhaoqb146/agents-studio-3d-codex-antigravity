@@ -19,7 +19,8 @@ const CODE_EXT_REGEX =
   /\.(?:tsx?|jsx?|mjs|cjs|py|json|md|markdown|txt|log|css|scss|toml|ya?ml|sql|ps1|cmd|bat|sh)$/i;
 
 export function stripFileAnchorAndDecode(rawHref: string): string {
-  const withoutHash = rawHref.replace(/#L\d+(?:-L?\d+)?$/i, '').trim();
+  const unwrapped = rawHref.trim().replace(/^<|>$/g, '');
+  const withoutHash = unwrapped.replace(/#L\d+(?:-L?\d+)?$/i, '').trim();
   const stripped = withoutHash.replace(/^file:\/\/\/?/i, '');
   let decoded = stripped;
   if (withoutHash.toLowerCase().startsWith('file://') || /%[0-9a-f]{2}/i.test(stripped)) {
@@ -93,8 +94,9 @@ export function extractStandaloneArtifacts(
 
   // 1. Markdown links [label](file:///... or local path) pointing to images, videos or deliverables
   const strippedContent = content.replace(
-    /!?\[([^\]\n]*)\]\(([^)\s]+)\)/g,
-    (fullMatch, label: string, href: string) => {
+    /!?\[([^\]\n]*)\]\(([^)\r\n]+)\)/g,
+    (fullMatch, label: string, rawHref: string) => {
+      const href = rawHref.trim().replace(/^<|>$/g, '');
       if (
         !fullMatch.startsWith('![') &&
         !href.toLowerCase().startsWith('http://') &&
