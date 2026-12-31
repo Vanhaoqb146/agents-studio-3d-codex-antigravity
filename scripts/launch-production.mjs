@@ -79,9 +79,15 @@ async function main() {
     windowsHide: false,
   });
 
-  const deadline = Date.now() + 12_000;
+  let serverExited = false;
+  serverProc.on('exit', (code) => {
+    serverExited = true;
+    process.exit(code ?? 0);
+  });
+
+  const deadline = Date.now() + 45_000;
   let ready = false;
-  while (Date.now() < deadline) {
+  while (Date.now() < deadline && !serverExited) {
     await new Promise((r) => setTimeout(r, 250));
     if (await isServerAlive()) {
       ready = true;
@@ -92,9 +98,9 @@ async function main() {
   if (ready) {
     const launchedWith = openStandaloneWindow();
     console.log(`[Agent Studio 3D] Đã mở cửa sổ ứng dụng (${launchedWith}) tại ${STUDIO_URL}`);
-    console.log('[Agent Studio 3D] Đóng cửa sổ dòng lệnh này nếu anh muốn tắt hẳn server.');
-  } else {
-    console.error(`[Agent Studio 3D] Server chưa phản hồi tại ${STUDIO_URL}.`);
+    console.log('[Agent Studio 3D] Đóng cửa sổ dòng lệnh này nếu bạn muốn tắt hẳn server.');
+  } else if (!serverExited) {
+    console.error(`[Agent Studio 3D] Server phản hồi chậm hơn 45s tại ${STUDIO_URL}.`);
   }
 
   const forwardSignal = (sig) => {
@@ -106,10 +112,6 @@ async function main() {
   };
   process.on('SIGINT', () => forwardSignal('SIGINT'));
   process.on('SIGTERM', () => forwardSignal('SIGTERM'));
-
-  serverProc.on('exit', (code) => {
-    process.exit(code ?? 0);
-  });
 }
 
 void main();

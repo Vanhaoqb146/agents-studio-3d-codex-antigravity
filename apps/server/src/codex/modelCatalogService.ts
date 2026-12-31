@@ -1,9 +1,12 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import type { ModelCatalogInfo, ModelOption, ReasoningEffort } from '@agent-studio/shared';
 import { discoverAgyBinary } from '../config.ts';
+
+const execFileAsync = promisify(execFile);
 
 const FALLBACK_CODEX_MODELS: readonly ModelOption[] = [
   { slug: 'gpt-6.1-sol', displayName: 'GPT-6.1-Sol', engine: 'codex' },
@@ -136,6 +139,23 @@ function discoverLiveAgyModels(): ModelOption[] {
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     return parseAgyModelsTsv(out);
+  } catch {
+    return [...FALLBACK_AGY_MODELS];
+  }
+}
+
+export async function discoverLiveAgyModelsAsync(): Promise<ModelOption[]> {
+  const agyBin = discoverAgyBinary();
+  if (!agyBin) {
+    return [...FALLBACK_AGY_MODELS];
+  }
+  try {
+    const { stdout } = await execFileAsync(agyBin, ['models'], {
+      encoding: 'utf8',
+      timeout: 10_000,
+      windowsHide: true,
+    });
+    return parseAgyModelsTsv(stdout);
   } catch {
     return [...FALLBACK_AGY_MODELS];
   }

@@ -24,7 +24,10 @@ import { AntigravityRuntimeAdapter } from '../adapters/antigravityAdapter.ts';
 import { readRecentAntigravityAppPulses } from '../adapters/antigravityAppBridge.ts';
 import { CodexRuntimeAdapter } from '../adapters/codexAdapter.ts';
 import { inspectRuntimeHealth, type AgentRuntimeAdapter } from '../adapters/runtimeAdapter.ts';
-import { readLocalModelCatalog } from '../codex/modelCatalogService.ts';
+import {
+  discoverLiveAgyModelsAsync,
+  readLocalModelCatalog,
+} from '../codex/modelCatalogService.ts';
 import { SharedContextService } from '../context/sharedContextService.ts';
 import { DeskRegistry } from '../domain/deskRegistry.ts';
 import { GitWorkspaceService } from '../git/gitWorkspaceService.ts';
@@ -74,8 +77,10 @@ export class StudioOrchestrator {
     this.repo = params.repo;
     this.gitService = params.gitService ?? new GitWorkspaceService();
     this.sharedContext = params.sharedContext ?? new SharedContextService();
+    // Skip synchronous `agy models` (10s timeout) during boot so Fastify binds port 4747 immediately;
+    // live models are probed asynchronously right below without delaying startup.
     this.modelCatalog = readLocalModelCatalog(undefined, {
-      skipLiveAgyProbe: params.skipLiveQuotaProbe,
+      skipLiveAgyProbe: true,
     });
     this.quotaUsage = createInitialQuotaUsageSnapshot();
     this.desks = new DeskRegistry(
@@ -123,7 +128,20 @@ export class StudioOrchestrator {
     this.liveAppPulses = readRecentAntigravityAppPulses();
     if (!params.skipLiveQuotaProbe) {
       void this.refreshQuotaUsage();
+      void this.refreshAgyModelsAsync();
     }
+  }
+
+  private async refreshAgyModelsAsync(): Promise<void> {
+    const liveAgyModels = await discoverLiveAgyModelsAsync();
+    if (this.disposed) {
+      return;
+    }
+    this.modelCatalog = {
+      ...this.modelCatalog,
+      agyModels: liveAgyModels,
+    };
+    this.emit({ type: 'snapshot', payload: this.getSnapshot() });
   }
 
   subscribe(listener: (msg: ServerWsMessage) => void): () => void {

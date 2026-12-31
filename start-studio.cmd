@@ -1,5 +1,5 @@
 @echo off
-title Agent Studio 3D - Antigravity & Codex Command Center
+title Agent Studio 3D - Antigravity x Codex Command Center
 echo ============================================================
 echo   AGENT STUDIO 3D - Production Launcher
 echo   App URL : http://127.0.0.1:4747
