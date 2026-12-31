@@ -2,6 +2,7 @@ import { ExternalLink, FolderPlus, Layers } from 'lucide-react';
 import { useStudioStore } from '../state/studioStore.ts';
 
 export function ProjectTabsBar() {
+  const isLeftSidebarOpen = useStudioStore((s) => s.isLeftSidebarOpen);
   const themeMode = useStudioStore((s) => s.themeMode);
   const workspaces = useStudioStore((s) => s.workspaces);
   const activeWorkspace = useStudioStore((s) => s.activeWorkspace);
@@ -10,7 +11,8 @@ export function ProjectTabsBar() {
   const pickNativeFolder = useStudioStore((s) => s.pickNativeFolder);
   const openWorkspacePicker = useStudioStore((s) => s.openWorkspacePicker);
 
-  if (workspaces.length === 0) {
+  // When Left Sidebar is open, projects live vertically in the sidebar to save top height.
+  if (isLeftSidebarOpen || workspaces.length === 0) {
     return null;
   }
 

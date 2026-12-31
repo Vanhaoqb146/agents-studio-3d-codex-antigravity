@@ -11,6 +11,7 @@ import {
   ListTree,
   Maximize2,
   Moon,
+  PanelLeft,
   Plus,
   RefreshCw,
   Sun,
@@ -28,6 +29,7 @@ export function TopCommandBar() {
   const modelCatalog = useStudioStore((s) => s.modelCatalog);
   const pickingNativeFolder = useStudioStore((s) => s.pickingNativeFolder);
   const gpuSaverMode = useStudioStore((s) => s.gpuSaverMode);
+  const isLeftSidebarOpen = useStudioStore((s) => s.isLeftSidebarOpen);
 
   const pickNativeFolder = useStudioStore((s) => s.pickNativeFolder);
   const openWorkspacePicker = useStudioStore((s) => s.openWorkspacePicker);
@@ -35,6 +37,7 @@ export function TopCommandBar() {
   const refreshHealth = useStudioStore((s) => s.refreshHealth);
   const openAssignModal = useStudioStore((s) => s.openAssignModal);
   const toggleContextDrawer = useStudioStore((s) => s.toggleContextDrawer);
+  const toggleLeftSidebar = useStudioStore((s) => s.toggleLeftSidebar);
   const setViewMode = useStudioStore((s) => s.setViewMode);
   const resetCamera = useStudioStore((s) => s.resetCamera);
   const toggleGpuSaver = useStudioStore((s) => s.toggleGpuSaver);
@@ -58,8 +61,27 @@ export function TopCommandBar() {
     <header
       className={`relative z-30 flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1.5 backdrop-blur-xl ${barSurface}`}
     >
-      {/* Left: Compact Brand & Workspace Actions */}
+      {/* Left: Sidebar Toggle + Compact Brand & Workspace Actions */}
       <div className="flex min-w-0 items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => toggleLeftSidebar()}
+          title={
+            isLeftSidebarOpen
+              ? 'Thu gọn Sidebar dự án & phiên (Ctrl+B)'
+              : 'Mở Sidebar dự án & phiên (Ctrl+B)'
+          }
+          className={`shrink-0 rounded-lg border p-1.5 cursor-pointer ${
+            isLeftSidebarOpen
+              ? isLight
+                ? 'border-sky-300 bg-sky-50 text-sky-700 hover:bg-sky-100'
+                : 'border-sky-700 bg-sky-950/60 text-sky-300 hover:bg-sky-900/60'
+              : subtleBtn
+          }`}
+        >
+          <PanelLeft className="h-3.5 w-3.5" />
+        </button>
+
         <div
           className={`flex shrink-0 items-center gap-2 pr-2 border-r ${
             isLight ? 'border-slate-200' : 'border-slate-800'

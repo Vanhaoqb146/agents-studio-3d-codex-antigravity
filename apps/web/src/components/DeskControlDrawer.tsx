@@ -149,7 +149,7 @@ export function DeskControlDrawer() {
     <aside
       style={chatFocusFull ? undefined : { width: `${panelWidth}px` }}
       className={`relative z-20 flex h-full flex-col overflow-hidden border-l shadow-xl ${
-        chatFocusFull ? 'min-w-0 flex-1' : 'max-w-[calc(100vw-250px)] shrink-0'
+        chatFocusFull ? 'min-w-0 flex-1' : 'max-w-[calc(100%-250px)] shrink-0'
       } ${
         isLight
           ? 'border-slate-300 bg-white text-slate-900'

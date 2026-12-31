@@ -61,6 +61,12 @@ interface StudioUiStore {
   isAssignModalOpen: boolean;
   isWorkspacePickerOpen: boolean;
   isContextDrawerOpen: boolean;
+  isLeftSidebarOpen: boolean;
+  requestedTaskSelection: {
+    readonly deskId: DeskId;
+    readonly taskId: string | null;
+    readonly nonce: number;
+  } | null;
   previewModal: StudioPreviewModal;
   pickingNativeFolder: boolean;
   gpuSaverMode: boolean;
@@ -83,6 +89,8 @@ interface StudioUiStore {
   openWorkspacePicker: () => void;
   closeWorkspacePicker: () => void;
   toggleContextDrawer: (open?: boolean) => void;
+  toggleLeftSidebar: (open?: boolean) => void;
+  openDeskTaskSession: (deskId: DeskId, taskId: string | null) => void;
   openImageLightbox: (filePath: string, caption?: string) => void;
   openDocumentPreview: (filePath: string) => void;
   closePreviewModal: () => void;
@@ -163,6 +171,11 @@ export const useStudioStore = create<StudioUiStore>((set, get) => ({
   isAssignModalOpen: false,
   isWorkspacePickerOpen: false,
   isContextDrawerOpen: false,
+  isLeftSidebarOpen:
+    typeof window === 'undefined'
+      ? true
+      : window.localStorage.getItem('agent-studio:left-sidebar') !== 'false',
+  requestedTaskSelection: null,
   previewModal: null,
   pickingNativeFolder: false,
   gpuSaverMode: false,
@@ -256,6 +269,27 @@ export const useStudioStore = create<StudioUiStore>((set, get) => ({
   closeWorkspacePicker: () => set({ isWorkspacePickerOpen: false }),
   toggleContextDrawer: (open) =>
     set((s) => ({ isContextDrawerOpen: open ?? !s.isContextDrawerOpen })),
+  toggleLeftSidebar: (open) =>
+    set((s) => {
+      const next = open ?? !s.isLeftSidebarOpen;
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem('agent-studio:left-sidebar', next ? 'true' : 'false');
+      }
+      return { isLeftSidebarOpen: next };
+    }),
+  openDeskTaskSession: (deskId, taskId) => {
+    set((s) => ({
+      selectedDeskId: deskId,
+      requestedTaskSelection: {
+        deskId,
+        taskId,
+        nonce: (s.requestedTaskSelection?.nonce ?? 0) + 1,
+      },
+    }));
+    if (taskId) {
+      void get().loadTaskEvents(taskId);
+    }
+  },
   openImageLightbox: (filePath, caption) =>
     set({ previewModal: { kind: 'image', filePath, caption } }),
   openDocumentPreview: (filePath) =>

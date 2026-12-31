@@ -6,6 +6,7 @@ import { useStudioStore } from '../state/studioStore.ts';
 
 export function useDeskSessionState(deskId: DeskId | null, desk: DeskLiveState | null) {
   const tasks = useStudioStore((s) => s.tasks);
+  const requestedTaskSelection = useStudioStore((s) => s.requestedTaskSelection);
   const nativeCodexSessions = useStudioStore((s) => s.nativeCodexSessions);
   const nativeAgySessions = useStudioStore((s) => s.nativeAgySessions);
   const eventsByTaskId = useStudioStore((s) => s.eventsByTaskId);
@@ -40,6 +41,23 @@ export function useDeskSessionState(deskId: DeskId | null, desk: DeskLiveState |
     setResumeSourceBadge(null);
     setTab('stream');
   }, [deskId, desk?.activeTaskId]);
+
+  useEffect(() => {
+    if (!requestedTaskSelection || requestedTaskSelection.deskId !== deskId) {
+      return;
+    }
+    if (requestedTaskSelection.taskId === null) {
+      setIsNewSession(true);
+      setViewedTaskId(null);
+    } else {
+      setIsNewSession(false);
+      setViewedTaskId(requestedTaskSelection.taskId);
+    }
+    setResumeThreadId(null);
+    setResumeSessionTitle(null);
+    setResumeSourceBadge(null);
+    setTab('stream');
+  }, [deskId, requestedTaskSelection]);
 
   useEffect(() => {
     if (!activeTask) {

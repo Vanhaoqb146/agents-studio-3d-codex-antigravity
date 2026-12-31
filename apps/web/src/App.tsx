@@ -10,6 +10,7 @@ import { TaskAssignModal } from './components/TaskAssignModal.tsx';
 import { WorkspacePickerModal } from './components/WorkspacePickerModal.tsx';
 import { SharedContextDrawer } from './components/SharedContextDrawer.tsx';
 import { RichPreviewModal } from './components/RichPreviewModal.tsx';
+import { LeftWorkspaceSidebar } from './components/LeftWorkspaceSidebar.tsx';
 import { useStudioStore } from './state/studioStore.ts';
 
 export function App() {
@@ -29,6 +30,7 @@ export function App() {
   const isContextDrawerOpen = useStudioStore((s) => s.isContextDrawerOpen);
   const previewModal = useStudioStore((s) => s.previewModal);
   const closePreviewModal = useStudioStore((s) => s.closePreviewModal);
+  const toggleLeftSidebar = useStudioStore((s) => s.toggleLeftSidebar);
   const bannerMessage = useStudioStore((s) => s.bannerMessage);
   const setBanner = useStudioStore((s) => s.setBanner);
 
@@ -63,6 +65,11 @@ export function App() {
         }
         return;
       }
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        toggleLeftSidebar();
+        return;
+      }
       if (e.altKey && ['1', '2', '3'].includes(e.key)) {
         e.preventDefault();
         const target = desks[Number(e.key) - 1];
@@ -85,6 +92,7 @@ export function App() {
     isWorkspacePickerOpen,
     isAssignModalOpen,
     toggleContextDrawer,
+    toggleLeftSidebar,
     closeWorkspacePicker,
     closeAssignModal,
     selectDesk,
@@ -102,19 +110,22 @@ export function App() {
       <ProjectTabsBar />
 
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
-        {viewMode === '3d' ? (
-          <>
-            {!(chatFocusFull && selectedDeskId !== null) && (
-              <div className="relative h-full min-w-[250px] flex-1 overflow-hidden">
-                <StudioCanvas />
-                <BottomTaskDock />
-              </div>
-            )}
-            <DeskControlDrawer />
-          </>
-        ) : (
-          <SplitCockpitView />
-        )}
+        <LeftWorkspaceSidebar />
+        <div className="relative flex min-w-0 flex-1 overflow-hidden">
+          {viewMode === '3d' ? (
+            <>
+              {!(chatFocusFull && selectedDeskId !== null) && (
+                <div className="relative h-full min-w-[250px] flex-1 overflow-hidden">
+                  <StudioCanvas />
+                  <BottomTaskDock />
+                </div>
+              )}
+              <DeskControlDrawer />
+            </>
+          ) : (
+            <SplitCockpitView />
+          )}
+        </div>
       </div>
 
       <TaskAssignModal />
