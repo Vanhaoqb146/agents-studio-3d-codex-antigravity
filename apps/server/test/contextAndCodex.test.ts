@@ -280,6 +280,27 @@ describe('Codex CLI Args & Model Catalog', () => {
     // Must not pass --effort when slug already encodes -high
     expect(editArgs).not.toContain('--effort');
 
+    // Must not pass --effort for Orchestrator models (agy rejects --effort on them)
+    for (const orchSlug of ['gemini-pro-orchestrator-neon', 'gemini-pro-orchestrator']) {
+      const orchArgs = buildAntigravityArgs({
+        taskId: 't-agy-orch',
+        desk: agyDesk,
+        prompt: 'Điều phối dự án',
+        workingDirectory: 'D:\\repo',
+        isolationMode: 'shared-lock',
+        model: orchSlug,
+        effort: 'high',
+        contextCapsule: null,
+        imageFilePaths: [],
+        resumeSessionId: null,
+        dryRun: false,
+        onEvent: () => {},
+      });
+      expect(orchArgs).toContain('--model');
+      expect(orchArgs).toContain(orchSlug);
+      expect(orchArgs).not.toContain('--effort');
+    }
+
     const editOnlyArgs = buildAntigravityArgs({
       taskId: 't-agy-edit-only',
       desk: agyDesk,

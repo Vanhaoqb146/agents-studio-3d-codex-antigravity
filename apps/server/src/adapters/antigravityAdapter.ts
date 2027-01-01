@@ -10,8 +10,11 @@ import type {
   TurnExecutionInput,
 } from './runtimeAdapter.ts';
 
-function slugAlreadyEncodesEffort(modelSlug: string): boolean {
-  return /-(low|medium|high|xhigh|max)$/i.test(modelSlug);
+function shouldOmitEffortFlag(modelSlug: string): boolean {
+  return (
+    /-(low|medium|high|xhigh|max)$/i.test(modelSlug) ||
+    /orchestrator/i.test(modelSlug)
+  );
 }
 
 const AUTO_ORCHESTRATE_PROTOCOL = `[CHẾ ĐỘ TRƯỞNG NHÓM TỰ ĐIỀU PHỐI — ĐANG BẬT]
@@ -66,7 +69,10 @@ export function buildAntigravityPrompt(input: TurnExecutionInput): string {
   return parts.join('\n\n');
 }
 
-export function buildAntigravityArgs(input: TurnExecutionInput): string[] {
+export function buildAntigravityArgs(
+  input: TurnExecutionInput,
+  options?: { omitEffort?: boolean },
+): string[] {
   const isReadOnly = input.isolationMode === 'direct-readonly';
   const allowFullTools = !isReadOnly && input.fullApproval !== false;
   const args: string[] = [
@@ -89,7 +95,11 @@ export function buildAntigravityArgs(input: TurnExecutionInput): string[] {
   if (cleanModel) {
     args.push('--model', cleanModel);
   }
-  if (input.effort && (!cleanModel || !slugAlreadyEncodesEffort(cleanModel))) {
+  if (
+    !options?.omitEffort &&
+    input.effort &&
+    (!cleanModel || !shouldOmitEffortFlag(cleanModel))
+  ) {
     args.push('--effort', input.effort);
   }
   if (input.resumeSessionId) {
@@ -150,68 +160,81 @@ export class AntigravityRuntimeAdapter implements AgentRuntimeAdapter {
       };
     }
 
-    const args = buildAntigravityArgs(effectiveInput);
     const stdinLine = buildAntigravityStdinJsonLine(effectiveInput);
-
-    const responseChunks: string[] = [];
-    let finalResultText = '';
-    const stderrLines: string[] = [];
     let wasInterrupted = false;
+    let activeProc: ReturnType<typeof spawnStreamingProcess> | null = null;
 
-    const proc = spawnStreamingProcess({
-      executable: agyBin,
-      args,
-      cwd: input.workingDirectory,
-      stdinText: stdinLine,
-      onStdoutLine: (line) => {
-        const event = parseAntigravityStreamLine(line);
-        if (!event) {
-          return;
-        }
-        if (event.sessionThreadId) {
-          capturedSessionId = event.sessionThreadId;
-        }
-        if (event.kind === 'message' && event.detail) {
-          if (event.visualState === 'done') {
-            finalResultText = event.detail;
-          } else {
-            responseChunks.push(event.detail);
+    const runAttempt = (omitEffort: boolean): Promise<TurnCompletionResult> => {
+      const args = buildAntigravityArgs(effectiveInput, { omitEffort });
+      const responseChunks: string[] = [];
+      let finalResultText = '';
+      const stderrLines: string[] = [];
+
+      const proc = spawnStreamingProcess({
+        executable: agyBin,
+        args,
+        cwd: input.workingDirectory,
+        stdinText: stdinLine,
+        onStdoutLine: (line) => {
+          const event = parseAntigravityStreamLine(line);
+          if (!event) {
+            return;
           }
-        }
-        input.onEvent(event);
-      },
-      onStderrLine: (line) => {
-        const clean = line.trim();
-        if (clean) {
-          stderrLines.push(clean);
-        }
-      },
-    });
+          if (event.sessionThreadId) {
+            capturedSessionId = event.sessionThreadId;
+          }
+          if (event.kind === 'message' && event.detail) {
+            if (event.visualState === 'done') {
+              finalResultText = event.detail;
+            } else {
+              responseChunks.push(event.detail);
+            }
+          }
+          input.onEvent(event);
+        },
+        onStderrLine: (line) => {
+          const clean = line.trim();
+          if (clean) {
+            stderrLines.push(clean);
+          }
+        },
+      });
+      activeProc = proc;
 
-    const completion: Promise<TurnCompletionResult> = proc.waitForExit.then(({ code }) => {
-      const assembled = finalResultText || responseChunks.join('');
-      if (wasInterrupted) {
+      return proc.waitForExit.then(({ code }) => {
+        const assembled = finalResultText || responseChunks.join('');
+        if (wasInterrupted) {
+          return {
+            finalSummary: assembled || 'Đã ngắt lượt chạy Antigravity theo lệnh chỉ huy.',
+            sessionThreadId: capturedSessionId,
+          };
+        }
+        if (code !== 0) {
+          const reason =
+            stderrLines.slice(-6).join('\n') || `Antigravity CLI kết thúc với mã lỗi ${code}`;
+          if (
+            !omitEffort &&
+            args.includes('--effort') &&
+            /--effort is not supported/i.test(reason)
+          ) {
+            return runAttempt(true);
+          }
+          throw new Error(reason);
+        }
         return {
-          finalSummary: assembled || 'Đã ngắt lượt chạy Antigravity theo lệnh chỉ huy.',
+          finalSummary: assembled || 'Antigravity đã hoàn thành nhiệm vụ.',
           sessionThreadId: capturedSessionId,
         };
-      }
-      if (code !== 0) {
-        const reason =
-          stderrLines.slice(-6).join('\n') || `Antigravity CLI kết thúc với mã lỗi ${code}`;
-        throw new Error(reason);
-      }
-      return {
-        finalSummary: assembled || 'Antigravity đã hoàn thành nhiệm vụ.',
-        sessionThreadId: capturedSessionId,
-      };
-    });
+      });
+    };
+
+    const completion = runAttempt(false);
 
     return {
       completion,
       interrupt: async (forceImmediate?: boolean) => {
         wasInterrupted = true;
-        await proc.interrupt(forceImmediate);
+        await activeProc?.interrupt(forceImmediate);
       },
     };
   }
