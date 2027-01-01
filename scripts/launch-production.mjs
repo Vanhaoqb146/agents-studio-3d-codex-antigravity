@@ -8,6 +8,7 @@ const PROJECT_ROOT = path.resolve(currentDir, '..');
 const PORT = Number(process.env.AGENT_STUDIO_PORT ?? 4747);
 const STUDIO_URL = `http://127.0.0.1:${PORT}`;
 const DIST_INDEX = path.join(PROJECT_ROOT, 'apps', 'web', 'dist', 'index.html');
+const IS_APP_MODE = process.argv.includes('--app-mode');
 
 async function isServerAlive() {
   const controller = new AbortController();
@@ -50,12 +51,21 @@ function openStandaloneWindow() {
   return 'default-browser';
 }
 
+function openSilentLogFd() {
+  const logDir = path.join(PROJECT_ROOT, '.agent-studio');
+  fs.mkdirSync(logDir, { recursive: true });
+  return fs.openSync(path.join(logDir, 'studio-server.log'), 'a');
+}
+
 async function main() {
   if (!fs.existsSync(DIST_INDEX)) {
-    console.log('[Agent Studio 3D] Chưa thấy bản build web — đang tự động build...');
+    if (!IS_APP_MODE) {
+      console.log('[Agent Studio 3D] Chưa thấy bản build web — đang tự động build...');
+    }
     const buildRes = spawnSync('npm.cmd', ['run', 'build'], {
       cwd: PROJECT_ROOT,
-      stdio: 'inherit',
+      stdio: IS_APP_MODE ? 'ignore' : 'inherit',
+      windowsHide: IS_APP_MODE,
       shell: false,
     });
     if (buildRes.status !== 0) {
@@ -65,13 +75,52 @@ async function main() {
 
   const alreadyRunning = await isServerAlive();
   if (alreadyRunning) {
-    console.log(`[Agent Studio 3D] Server đã chạy sẵn tại ${STUDIO_URL} — đang mở cửa sổ ứng dụng...`);
+    if (!IS_APP_MODE) {
+      console.log(`[Agent Studio 3D] Server đã chạy sẵn tại ${STUDIO_URL} — đang mở cửa sổ ứng dụng...`);
+    }
     openStandaloneWindow();
     return;
   }
 
   const tsxCli = path.join(PROJECT_ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs');
   const serverEntry = path.join(PROJECT_ROOT, 'apps', 'server', 'src', 'index.ts');
+
+  if (IS_APP_MODE) {
+    const logFd = openSilentLogFd();
+    const serverProc = spawn(process.execPath, [tsxCli, serverEntry], {
+      cwd: PROJECT_ROOT,
+      detached: true,
+      stdio: ['ignore', logFd, logFd],
+      windowsHide: true,
+      env: {
+        ...process.env,
+        AGENT_STUDIO_AUTO_EXIT_ON_CLOSE: '1',
+      },
+    });
+    fs.closeSync(logFd);
+
+    let serverExited = false;
+    serverProc.on('exit', () => {
+      serverExited = true;
+    });
+
+    const deadline = Date.now() + 45_000;
+    let ready = false;
+    while (Date.now() < deadline && !serverExited) {
+      await new Promise((r) => setTimeout(r, 250));
+      if (await isServerAlive()) {
+        ready = true;
+        break;
+      }
+    }
+
+    if (ready) {
+      openStandaloneWindow();
+      serverProc.unref();
+      process.exit(0);
+    }
+    process.exit(1);
+  }
 
   const serverProc = spawn(process.execPath, [tsxCli, serverEntry], {
     cwd: PROJECT_ROOT,

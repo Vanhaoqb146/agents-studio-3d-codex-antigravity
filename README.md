@@ -35,12 +35,8 @@ npm.cmd run setup:mcp
 *(An toàn tuyệt đối: tự tạo bản sao lưu `.bak`, giữ nguyên mọi MCP server hiện có, đồng thời cài quy tắc bảo vệ quota `~/.gemini/config/rules/agent-studio-office.md`. Nếu muốn gắn thêm vào `~/.codex/config.toml`, chạy `npm.cmd run setup:mcp:codex`).*
 
 ### 2. Mở Văn Phòng 3D để sử dụng hằng ngày (Production App)
-Click đúp file [`start-studio.cmd`](./start-studio.cmd) hoặc chạy trong PowerShell:
-```powershell
-npm.cmd start
-```
-Ứng dụng tự động phục vụ bản build tối ưu tại **http://127.0.0.1:4747** và mở bằng cửa sổ ứng dụng độc lập (Microsoft Edge / Chrome App Window).
-- *(Tùy chọn)* Tạo shortcut icon logo ngoài Desktop Windows: chạy `npm.cmd run shortcut:desktop`.
+- **Mở không hiện cửa sổ dòng lệnh (khuyên dùng)**: Chạy `npm.cmd run shortcut:desktop` để tạo icon **Agent Studio 3D** ngoài Desktop Windows. Khi bấm icon ngoài Desktop, phần mềm mở thẳng cửa sổ ứng dụng độc lập (không hiện terminal), và khi bạn đóng cửa sổ phần mềm thì server cũng tự động tắt theo sau ~4 giây.
+- **Mở kèm cửa sổ log để theo dõi**: Click đúp file [`start-studio.cmd`](./start-studio.cmd) hoặc chạy `npm.cmd start` trong PowerShell (phục vụ tại **http://127.0.0.1:4747**).
 - Chế độ lập trình (hot-reload Vite): chạy `npm.cmd run dev` (mở `http://127.0.0.1:5173`).
 
 > **Tự đánh thức (Auto-Wake MCP)**: Nếu bạn mở Antigravity App trước mà quên bật `start-studio.cmd`, ngay khi Antigravity gọi công cụ Văn Phòng, `packages/mcp-bridge` tự động đánh thức Server chạy ngầm trong ~1 giây.

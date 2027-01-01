@@ -16,6 +16,7 @@ import {
 } from '../src/process/localFileGateway.ts';
 import { registerHttpRoutes, STUDIO_FASTIFY_OPTIONS } from '../src/transport/httpRoutes.ts';
 import { registerStaticWebAssets } from '../src/transport/staticWebAssets.ts';
+import { AutoExitController } from '../src/process/autoExitController.ts';
 import { normalizeUserFolderPath } from '../src/git/pathNormalizer.ts';
 
 describe('Windows quoted path normalization & directory browser', () => {
@@ -443,5 +444,45 @@ describe('HTTP Routes & Localhost Origin Guard', () => {
     } finally {
       await app.close();
     }
+  });
+
+  it('auto-exits server only after last WebSocket client closes past grace period', async () => {
+    let disabledExits = 0;
+    const disabledCtrl = new AutoExitController({
+      enabled: false,
+      graceMs: 30,
+      initialConnectTimeoutMs: 40,
+      onExit: () => {
+        disabledExits += 1;
+      },
+    });
+    disabledCtrl.handleClientCountChanged(1);
+    disabledCtrl.handleClientCountChanged(0);
+    await new Promise((r) => setTimeout(r, 70));
+    expect(disabledExits).toBe(0);
+    disabledCtrl.dispose();
+
+    let exits = 0;
+    const ctrl = new AutoExitController({
+      enabled: true,
+      graceMs: 80,
+      initialConnectTimeoutMs: 500,
+      onExit: () => {
+        exits += 1;
+      },
+    });
+    // Simulate F5 refresh: disconnect -> reconnect inside graceMs
+    ctrl.handleClientCountChanged(1);
+    ctrl.handleClientCountChanged(0);
+    await new Promise((r) => setTimeout(r, 30));
+    ctrl.handleClientCountChanged(1);
+    await new Promise((r) => setTimeout(r, 90));
+    expect(exits).toBe(0);
+
+    // Simulate closing the app window permanently
+    ctrl.handleClientCountChanged(0);
+    await new Promise((r) => setTimeout(r, 120));
+    expect(exits).toBe(1);
+    ctrl.dispose();
   });
 });

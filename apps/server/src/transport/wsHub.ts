@@ -6,7 +6,11 @@ import { ALLOWED_LOCAL_ORIGINS } from '../config.ts';
 export class WsHub {
   private readonly wss: WebSocketServer;
 
-  constructor(httpServer: HttpServer, getInitialSnapshot: () => StudioSnapshot) {
+  constructor(
+    httpServer: HttpServer,
+    getInitialSnapshot: () => StudioSnapshot,
+    onClientCountChange?: (count: number) => void,
+  ) {
     this.wss = new WebSocketServer({
       server: httpServer,
       path: '/ws',
@@ -30,6 +34,10 @@ export class WsHub {
         payload: getInitialSnapshot(),
       };
       socket.send(JSON.stringify(welcome));
+      onClientCountChange?.(this.wss.clients.size);
+      socket.on('close', () => {
+        onClientCountChange?.(this.wss.clients.size);
+      });
     });
   }
 

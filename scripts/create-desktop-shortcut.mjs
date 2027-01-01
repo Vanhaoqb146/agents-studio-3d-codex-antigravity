@@ -5,19 +5,21 @@ import { fileURLToPath } from 'node:url';
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(currentDir, '..');
 const ICON_PATH = path.join(PROJECT_ROOT, 'assets', 'agent-studio.ico');
-const LAUNCHER_CMD = path.join(PROJECT_ROOT, 'start-studio.cmd');
+const SILENT_VBS = path.join(PROJECT_ROOT, 'start-studio-silent.vbs');
 
 const psScript = `
 $desktopDir = [Environment]::GetFolderPath('Desktop')
 $shortcutPath = Join-Path $desktopDir 'Agent Studio 3D.lnk'
 $WshShell = New-Object -ComObject WScript.Shell
 $Shortcut = $WshShell.CreateShortcut($shortcutPath)
-$Shortcut.TargetPath = $env:STUDIO_TARGET_CMD
+$Shortcut.TargetPath = 'wscript.exe'
+$Shortcut.Arguments = "//B //Nologo \`"$env:STUDIO_SILENT_VBS\`""
 $Shortcut.WorkingDirectory = $env:STUDIO_WORK_DIR
 $Shortcut.IconLocation = "$env:STUDIO_ICON_PATH,0"
-$Shortcut.Description = 'Agent Studio 3D - Antigravity & Codex Command Center'
+$Shortcut.WindowStyle = 7
+$Shortcut.Description = 'Agent Studio 3D - Antigravity x Codex Command Center'
 $Shortcut.Save()
-Write-Output "[shortcut] Created Desktop shortcut with logo icon: $shortcutPath"
+Write-Output "[shortcut] Created silent Desktop app shortcut: $shortcutPath"
 `;
 
 execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', psScript], {
@@ -25,7 +27,7 @@ execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Co
   windowsHide: true,
   env: {
     ...process.env,
-    STUDIO_TARGET_CMD: LAUNCHER_CMD,
+    STUDIO_SILENT_VBS: SILENT_VBS,
     STUDIO_WORK_DIR: PROJECT_ROOT,
     STUDIO_ICON_PATH: ICON_PATH,
   },
