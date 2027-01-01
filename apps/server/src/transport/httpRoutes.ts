@@ -14,6 +14,11 @@ import {
   triggerLocalFileAction,
 } from '../process/localFileGateway.ts';
 
+export const STUDIO_FASTIFY_OPTIONS = {
+  logger: false,
+  bodyLimit: 64 * 1024 * 1024, // 64 MiB to comfortably support up to 4 high-res pasted screenshots
+} as const;
+
 const deskIdSchema = z.enum(['agy-lead', 'codex-logic', 'codex-qa']);
 const isolationModeSchema = z.enum(['shared-lock', 'worktree', 'direct-readonly']);
 const effortSchema = z.enum(['low', 'medium', 'high', 'xhigh']);
@@ -21,7 +26,7 @@ const visualStateSchema = z.enum(DESK_VISUAL_STATES);
 
 const pastedImageSchema = z.object({
   name: z.string().max(120),
-  dataUrl: z.string().max(10_000_000),
+  dataUrl: z.string().max(15_000_000),
 });
 
 const registerWorkspaceSchema = z.object({
@@ -102,18 +107,26 @@ export function registerHttpRoutes(app: FastifyInstance, orchestrator: StudioOrc
   });
 
   app.setErrorHandler((err, _req, reply) => {
+    const fastifyStatus =
+      typeof (err as { statusCode?: unknown }).statusCode === 'number'
+        ? (err as { statusCode: number }).statusCode
+        : null;
     const status =
       err instanceof z.ZodError
         ? 400
         : err instanceof LocalFileAccessDeniedError
           ? 403
-          : 422;
+          : fastifyStatus && fastifyStatus >= 400
+            ? fastifyStatus
+            : 422;
     const message =
       err instanceof z.ZodError
         ? err.issues.map((i) => i.message).join('; ')
-        : err instanceof Error
-          ? err.message
-          : 'Lỗi không xác định';
+        : fastifyStatus === 413
+          ? 'Dữ liệu ảnh đính kèm vượt quá giới hạn cho phép (64 MB).'
+          : err instanceof Error
+            ? err.message
+            : 'Lỗi không xác định';
     reply.code(status).send({ error: message });
   });
 

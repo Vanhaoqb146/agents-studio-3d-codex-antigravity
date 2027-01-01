@@ -3,7 +3,7 @@ import { PROJECT_ROOT, SERVER_HOST, SERVER_PORT, SQLITE_DB_PATH } from './config
 import { openStudioDatabase } from './persistence/database.ts';
 import { StudioRepository } from './persistence/studioRepository.ts';
 import { StudioOrchestrator } from './application/studioOrchestrator.ts';
-import { registerHttpRoutes } from './transport/httpRoutes.ts';
+import { registerHttpRoutes, STUDIO_FASTIFY_OPTIONS } from './transport/httpRoutes.ts';
 import { registerStaticWebAssets } from './transport/staticWebAssets.ts';
 import { WsHub } from './transport/wsHub.ts';
 
@@ -15,7 +15,7 @@ async function bootstrap(): Promise<void> {
     defaultWorkspacePath: PROJECT_ROOT,
   });
 
-  const app = Fastify({ logger: false });
+  const app = Fastify(STUDIO_FASTIFY_OPTIONS);
   registerHttpRoutes(app, orchestrator);
   const servingBuiltWeb = registerStaticWebAssets(app);
 

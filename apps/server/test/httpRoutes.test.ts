@@ -14,7 +14,7 @@ import {
   extractReferencedFilePathsFromTexts,
   assertSafeLocalFileAccess,
 } from '../src/process/localFileGateway.ts';
-import { registerHttpRoutes } from '../src/transport/httpRoutes.ts';
+import { registerHttpRoutes, STUDIO_FASTIFY_OPTIONS } from '../src/transport/httpRoutes.ts';
 import { registerStaticWebAssets } from '../src/transport/staticWebAssets.ts';
 import { normalizeUserFolderPath } from '../src/git/pathNormalizer.ts';
 
@@ -231,13 +231,13 @@ describe('HTTP Routes & Localhost Origin Guard', () => {
       defaultWorkspacePath: tempDir,
       adapters: { antigravity: mockAdapter },
     });
-    const app = Fastify();
+    const app = Fastify(STUDIO_FASTIFY_OPTIONS);
     registerHttpRoutes(app, orchestrator);
     await app.ready();
 
     try {
-      const onePxPngBase64 =
-        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+      const largeBuf = Buffer.alloc(650_000, 0x41);
+      const largePngDataUrl = `data:image/png;base64,${largeBuf.toString('base64')}`;
 
       const createRes = await app.inject({
         method: 'POST',
@@ -245,15 +245,19 @@ describe('HTTP Routes & Localhost Origin Guard', () => {
         payload: {
           workspaceId: orchestrator.getSnapshot().activeWorkspace!.id,
           deskId: 'agy-lead',
-          prompt: 'Kiểm tra lỗi giao diện trong ảnh này giúp anh',
-          imageBase64List: [{ name: 'ui-bug.png', dataUrl: onePxPngBase64 }],
+          prompt: 'Kiểm tra 2 ảnh kích thước lớn (>1.5MB tổng)',
+          imageBase64List: [
+            { name: 'cam-1.png', dataUrl: largePngDataUrl },
+            { name: 'cam-2.png', dataUrl: largePngDataUrl },
+          ],
         },
       });
       expect(createRes.statusCode).toBe(200);
       const createdTask = createRes.json().task;
-      expect(createdTask.attachedImages).toHaveLength(1);
-      expect(capturedAdapterImages).toHaveLength(1);
+      expect(createdTask.attachedImages).toHaveLength(2);
+      expect(capturedAdapterImages).toHaveLength(2);
       expect(fs.existsSync(capturedAdapterImages[0]!)).toBe(true);
+      expect(fs.existsSync(capturedAdapterImages[1]!)).toBe(true);
 
       await new Promise((r) => setTimeout(r, 60));
       const evRes = await app.inject({
@@ -262,7 +266,7 @@ describe('HTTP Routes & Localhost Origin Guard', () => {
       });
       expect(evRes.statusCode).toBe(200);
       const events = evRes.json().events;
-      expect(events[0]?.detail).toContain('Đính kèm 1 ảnh chụp màn hình');
+      expect(events[0]?.detail).toContain('Đính kèm 2 ảnh chụp màn hình');
 
       // Verify saved pasted image is previewable via /api/fs/media
       const previewRes = await app.inject({

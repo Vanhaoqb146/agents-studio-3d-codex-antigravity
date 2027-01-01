@@ -30,13 +30,24 @@ export interface LocalTextPreviewResult {
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const hasBody = init?.body !== undefined;
-  const response = await fetch(url, {
-    ...init,
-    headers: {
-      ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
-      ...init?.headers,
-    },
-  });
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...init,
+      headers: {
+        ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
+        ...init?.headers,
+      },
+    });
+  } catch (err) {
+    const rawMsg = err instanceof Error ? err.message : '';
+    if (/failed to fetch|networkerror|load failed/i.test(rawMsg)) {
+      throw new Error(
+        'Không kết nối được tới Studio Server (127.0.0.1:4747) hoặc gói ảnh đính kèm vượt giới hạn phiên server cũ — hãy kiểm tra/mở lại start-studio.cmd.',
+      );
+    }
+    throw err;
+  }
   const data = (await response.json().catch(() => ({}))) as T & { error?: string };
   if (!response.ok) {
     throw new Error(data.error ?? `Yêu cầu thất bại (HTTP ${response.status})`);
