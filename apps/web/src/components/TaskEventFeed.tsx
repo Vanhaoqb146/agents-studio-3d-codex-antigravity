@@ -326,33 +326,42 @@ export function TaskEventFeed({
         const ev = seg.event;
         const isLast = seg.isLast;
 
-        // 1. User message bubble (Sếp)
+        // 1. User / Auto-Wake message bubble
         if (ev.kind === 'system' && !isInterruptNotice(ev)) {
           const userText = unwrapLegacySteerPrompt(ev);
+          const isAutoWake = userText.startsWith('[AUTO-WAKE TỪ VĂN PHÒNG AGENTS');
           return (
             <div
               key={ev.id}
               className={`rounded-2xl border px-3.5 py-2.5 ${
-                isLight
-                  ? 'border-sky-200 bg-sky-50/90 text-slate-900'
-                  : 'border-sky-800/70 bg-sky-950/50 text-slate-100'
+                isAutoWake
+                  ? isLight
+                    ? 'border-emerald-200 bg-emerald-50/80 text-slate-900'
+                    : 'border-emerald-800/70 bg-emerald-950/35 text-slate-100'
+                  : isLight
+                    ? 'border-sky-200 bg-sky-50/90 text-slate-900'
+                    : 'border-sky-800/70 bg-sky-950/50 text-slate-100'
               }`}
             >
-              <div className="mb-1 flex items-center justify-between gap-2">
+              <div className="mb-1.5 flex items-center justify-between gap-2">
                 <span
                   className={`rounded px-1.5 py-0.5 text-[9px] font-extrabold ${
-                    isLight ? 'bg-sky-200/80 text-sky-900' : 'bg-sky-900 text-sky-200'
+                    isAutoWake
+                      ? isLight
+                        ? 'bg-emerald-200/80 text-emerald-900'
+                        : 'bg-emerald-900 text-emerald-200'
+                      : isLight
+                        ? 'bg-sky-200/80 text-sky-900'
+                        : 'bg-sky-900 text-sky-200'
                   }`}
                 >
-                  SẾP
+                  {isAutoWake ? 'AUTO-WAKE · CODEX' : 'SẾP'}
                 </span>
                 <span className="text-[10px] text-slate-500">
                   {new Date(ev.createdAt).toLocaleTimeString('vi-VN')}
                 </span>
               </div>
-              <p className="whitespace-pre-wrap text-[13px] font-medium leading-relaxed">
-                {userText}
-              </p>
+              <ChatMarkdown content={userText} themeMode={themeMode} />
             </div>
           );
         }

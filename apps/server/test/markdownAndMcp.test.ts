@@ -80,6 +80,14 @@ describe('Markdown GFM table & block parser', () => {
     expect(resolveCandidateLocalPath('file:///D:/Projects/My Folder/docs/guide.md')).toBe(
       'D:\\Projects\\My Folder\\docs\\guide.md',
     );
+    expect(stripFileAnchorAndDecode('/D:/1.PROJECT/GiamSatRaVao/backend/app/main.py:69')).toBe(
+      'D:\\1.PROJECT\\GiamSatRaVao\\backend\\app\\main.py',
+    );
+    expect(resolveCandidateLocalPath('/D:/1.PROJECT/GiamSatRaVao/backend/app/main.py:69:12')).toBe(
+      'D:\\1.PROJECT\\GiamSatRaVao\\backend\\app\\main.py',
+    );
+    const compactTable = parseMarkdownBlocks('| Vị trí | Trách nhiệm |\n|---|---|\n| `main.py` | FastAPI |');
+    expect(compactTable[0]?.type).toBe('table');
     const refs = extractReferencedFilePathsFromTexts([mdSample]);
     expect(refs.has('d:\\projects\\my folder\\docs\\guide.md')).toBe(true);
     expect(refs.has('d:\\projects\\my folder\\assets\\preview.png')).toBe(true);

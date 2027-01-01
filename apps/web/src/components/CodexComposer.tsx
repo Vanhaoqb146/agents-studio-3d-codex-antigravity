@@ -200,7 +200,8 @@ export function CodexComposer({
 
   const engineLabel = isAntigravity ? 'Antigravity' : 'Codex';
   const showEffortSelector =
-    !isAntigravity || !/-(low|medium|high|xhigh|max)$/i.test(model);
+    !isAntigravity ||
+    (!/-(low|medium|high|xhigh|max)$/i.test(model) && !/orchestrator/i.test(model));
 
   const agyDefaultModels = availableModels.filter((m) => !m.slug);
   const agyGeminiModels = availableModels.filter((m) => m.slug.startsWith('gemini'));

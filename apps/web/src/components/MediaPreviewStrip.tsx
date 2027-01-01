@@ -30,7 +30,10 @@ export function stripFileAnchorAndDecode(rawHref: string): string {
       decoded = stripped;
     }
   }
-  return /^[a-zA-Z]:/.test(decoded) ? decoded.replace(/\//g, '\\') : decoded;
+  const winNormalized = decoded
+    .replace(/^\/+([a-zA-Z]:[\\/])/, '$1')
+    .replace(/:\d+(?::\d+)?$/, '');
+  return /^[a-zA-Z]:/.test(winNormalized) ? winNormalized.replace(/\//g, '\\') : winNormalized;
 }
 
 export function isImageFilePath(filePath: string): boolean {

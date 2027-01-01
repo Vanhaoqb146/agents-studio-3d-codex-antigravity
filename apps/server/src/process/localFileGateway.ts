@@ -119,7 +119,7 @@ export function resolveCandidateLocalPath(
   activeWorkspacePath?: string | null,
   geminiRootOverride?: string,
 ): string {
-  let cleaned = rawInput.trim().replace(/^["']+|["']+$/g, '');
+  let cleaned = rawInput.trim().replace(/^["'<>]+|["'<>]+$/g, '');
   if (!cleaned) {
     throw new Error('Đường dẫn file không được để trống.');
   }
@@ -132,6 +132,11 @@ export function resolveCandidateLocalPath(
       cleaned = process.platform === 'win32' ? decoded.replace(/\//g, '\\') : `/${decoded}`;
     }
   }
+
+  cleaned = cleaned
+    .replace(/#L\d+(?:-L?\d+)?$/i, '')
+    .replace(/^\/+([a-zA-Z]:[\\/])/, '$1')
+    .replace(/:\d+(?::\d+)?$/, '');
 
   const resolved = path.isAbsolute(cleaned)
     ? path.resolve(cleaned)

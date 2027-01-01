@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import Fastify from 'fastify';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentRuntimeAdapter } from '../src/adapters/runtimeAdapter.ts';
 import { openStudioDatabase } from '../src/persistence/database.ts';
 import { StudioRepository } from '../src/persistence/studioRepository.ts';
@@ -299,9 +299,12 @@ describe('Multi-Project Parallel Execution, False-Error Fix, and Zero-Token Auto
 
       // Settle Codex -> should auto-steer agyTask (~350ms timer)
       releaseCodex();
-      await new Promise((r) => setTimeout(r, 600));
-
-      expect(agyPrompts.length).toBe(2);
+      await vi.waitFor(
+        () => {
+          expect(agyPrompts.length).toBe(2);
+        },
+        { timeout: 4000, interval: 50 },
+      );
       expect(agyPrompts[1]).toContain('AUTO-WAKE');
       expect(agyPrompts[1]).toContain('Codex hoàn thành toàn bộ backend');
       expect(agyTask.id).toBeTruthy();
