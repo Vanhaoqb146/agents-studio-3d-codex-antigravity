@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(currentDir, '..');
@@ -82,12 +82,19 @@ async function main() {
     return;
   }
 
+  const tsxPreflight = path.join(PROJECT_ROOT, 'node_modules', 'tsx', 'dist', 'preflight.cjs');
+  const tsxLoader = path.join(PROJECT_ROOT, 'node_modules', 'tsx', 'dist', 'loader.mjs');
   const tsxCli = path.join(PROJECT_ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs');
   const serverEntry = path.join(PROJECT_ROOT, 'apps', 'server', 'src', 'index.ts');
+  // Invoke tsx preflight + loader directly in one single Node process so tsx CLI never spawns a child node.exe without windowsHide
+  const serverArgs =
+    fs.existsSync(tsxPreflight) && fs.existsSync(tsxLoader)
+      ? ['--require', tsxPreflight, '--import', pathToFileURL(tsxLoader).href, serverEntry]
+      : [tsxCli, serverEntry];
 
   if (IS_APP_MODE) {
     const logFd = openSilentLogFd();
-    const serverProc = spawn(process.execPath, [tsxCli, serverEntry], {
+    const serverProc = spawn(process.execPath, serverArgs, {
       cwd: PROJECT_ROOT,
       detached: true,
       stdio: ['ignore', logFd, logFd],
@@ -122,7 +129,7 @@ async function main() {
     process.exit(1);
   }
 
-  const serverProc = spawn(process.execPath, [tsxCli, serverEntry], {
+  const serverProc = spawn(process.execPath, serverArgs, {
     cwd: PROJECT_ROOT,
     stdio: 'inherit',
     windowsHide: false,

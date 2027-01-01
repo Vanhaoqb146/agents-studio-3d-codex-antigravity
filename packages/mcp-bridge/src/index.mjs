@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { spawn } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { handleMcpJsonRpc } from './tools.mjs';
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
@@ -30,16 +30,23 @@ async function ensureServerAwake() {
     return;
   }
 
+  const tsxPreflight = path.join(PROJECT_ROOT, 'node_modules', 'tsx', 'dist', 'preflight.cjs');
+  const tsxLoader = path.join(PROJECT_ROOT, 'node_modules', 'tsx', 'dist', 'loader.mjs');
   const tsxCli = path.join(PROJECT_ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs');
   const serverEntry = path.join(PROJECT_ROOT, 'apps', 'server', 'src', 'index.ts');
-  if (!fs.existsSync(tsxCli) || !fs.existsSync(serverEntry)) {
+  if ((!fs.existsSync(tsxPreflight) && !fs.existsSync(tsxCli)) || !fs.existsSync(serverEntry)) {
     throw new Error(
       `Không tìm thấy server Agent Studio tại ${serverEntry}. Hãy chạy "npm.cmd install" trước.`,
     );
   }
 
+  const serverArgs =
+    fs.existsSync(tsxPreflight) && fs.existsSync(tsxLoader)
+      ? ['--require', tsxPreflight, '--import', pathToFileURL(tsxLoader).href, serverEntry]
+      : [tsxCli, serverEntry];
+
   process.stderr.write('[agent-studio-mcp] Auto-waking Local Orchestrator server on 127.0.0.1:4747...\n');
-  const child = spawn(process.execPath, [tsxCli, serverEntry], {
+  const child = spawn(process.execPath, serverArgs, {
     cwd: PROJECT_ROOT,
     detached: true,
     stdio: 'ignore',
